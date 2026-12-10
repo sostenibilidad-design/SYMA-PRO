@@ -10,16 +10,16 @@
 
 | # | Decisión | Efecto en el diseño |
 |---|---|---|
-| D1 | Días hábiles: **lunes a viernes**. Jornada: **8,5 h de lunes a jueves y 8 h el viernes** (42 h semanales). | El parámetro deja de ser un valor único: hay una jornada por día de la semana. El umbral suma la jornada de cada día hábil y el Grupo B recibe la jornada de ese día (8,5 o 8). El 8,4 y el 7,33 del documento quedan descartados. |
-| D2 | Las entradas/salidas múltiples son **salidas temporales**: se **restan**. Almuerzo por defecto **1 h**; en el proyecto **Ciudadela Andina, 1,5 h**. Ejemplo: 7:00–17:00 = 10 h − 1 h almuerzo − 1 h (15:00–16:00) = **8 h**. | Fórmula: `(salida − entrada) − almuerzo − Σ múltiples`. La validación "dentro del turno" sí es correcta. El almuerzo por defecto pasa a ser un campo del `Proyecto`, no un número fijo en el código. |
+| D1 | Días hábiles: **lunes a viernes**. Jornada: **8,5 h de lunes a jueves y 8 h el viernes** (42 h semanales). **Grupo B** (vacaciones, incapacidades, licencia, permiso remunerado): **no suma horas**; deja un hueco de jornada que cubren las HEO sobrantes (p. ej. un sábado trabajado), que entonces no se pagan como extra. *(Validado con nómina el 10/12/2026: se mantiene el comportamiento del código.)* | El parámetro deja de ser un valor único: hay una jornada por día de la semana. El umbral suma la jornada de cada día hábil, también los de Grupo B. Las horas totales solo cuentan los días de asistencia. Nivelación: primero la deuda (D4) y después el hueco del Grupo B; lo que sobre de HEO se paga y, si no alcanza, no se debe nada (lo paga la novedad). El 8,4 y el 7,33 del documento quedan descartados. |
+| D2 | Las entradas/salidas múltiples son **salidas temporales**: se **restan**. Comida: se resta **solo lo que el turno cruza de las franjas de comida del proyecto**: almuerzo 12:00–13:00 en todos; en **Ciudadela Andina** también desayuno 8:00–8:30 (1,5 h si el turno cruza las dos). Ejemplo: 7:00–17:00 = 10 h − 1 h almuerzo − 1 h (15:00–16:00) = **8 h**; un turno que sale a las 12:00 no resta comida. *(Validado con nómina el 10/12/2026: se mantiene el comportamiento del código.)* | Fórmula: `(salida − entrada) − comida − Σ múltiples`. La validación "dentro del turno" sí es correcta. Las franjas están en `liquidacion.py` (`COMIDAS_POR_DEFECTO` y `COMIDAS_POR_PROYECTO`). Las comidas registradas en «Gestión de comidas» reemplazan a las habituales. |
 | D4 | La deuda por ausentismo (AU/PNR) **solo** se paga con extras **ordinarias diurnas** (HEO). Dominicales, festivas y nocturnas no pagan deuda; se pagan aparte y la deuda se deduce. Se aplican las dos reglas del documento (umbral descontado + deuda). | Se confirma la nivelación tal como está en el pseudocódigo (Escenarios A y B). |
 | D3 | Se permiten turnos que pasan de medianoche (ej. 20:00 → 02:00) y esas horas son extra. | Se quita la validación `salida > entrada` para la jornada principal: si `salida < entrada`, la salida es del día siguiente. |
 | D5 | El **sábado** no es día hábil: todas sus horas son extra **ordinarias** (diurnas o nocturnas según la franja) y las ordinarias diurnas **sí pagan deuda**. Ejemplo: Carlos falta el martes (debe 8,5 h) y trabaja 4,5 h diurnas el sábado → queda debiendo **4 h**. | Confirma el pseudocódigo: sábado → `HEO_DIURNA` / `NOCTURNA_ORD`. |
 | D6 | Turno que cruza la medianoche hacia domingo o festivo: cada hora se clasifica por el **día calendario en que se trabaja**. Sábado 20:00 → domingo 02:00 = 20:00–24:00 nocturnas ordinarias y 00:00–02:00 **dominicales nocturnas**. Fuente: Concepto 357565 del 4 de diciembre de 2008, Ministerio de la Protección Social (hoy Ministerio del Trabajo): "Por las horas laboradas el día domingo entre las 0:00 y las 06:00, habría lugar al pago de dos recargos" (nocturno + dominical). | Confirma `partir_en_medianoche()` en el pseudocódigo. |
 | D7 | Esta versión **no liquida dinero**: el informe muestra solo horas (extras por tipo y horas a deducir). | C10 queda fuera de alcance. |
-| D8 | Las extras se identifican **día a día**: lo que pasa de la jornada (+ almuerzo) al final del turno. Ej.: lunes 7:00–21:00 → 7:00–16:30 jornada normal, 16:30–19:00 = **2,5 h ordinarias diurnas**, 19:00–21:00 = **2 h nocturnas**. Si el martes le faltan 2,5 h, se pagan con las 2,5 ordinarias diurnas del lunes; las 2 nocturnas se pagan siempre. **Nunca** se usan nocturnas, dominicales ni festivas para pagar faltas; sin HEO la deuda queda. | Se elimina el "recorte" de la bolsa: la deuda incluye las horas faltantes de días cortos y solo HEO la paga. El umbral quincenal queda como control de cuadre. |
+| D8 | Las extras se identifican **día a día**: lo que pasa de la jornada (+ almuerzo) al final del turno. Ej.: lunes 7:00–21:00 → 7:00–16:30 jornada normal, 16:30–19:00 = **2,5 h ordinarias diurnas**, 19:00–21:00 = **2 h nocturnas**. Si el martes le faltan 2,5 h, se pagan con las 2,5 ordinarias diurnas del lunes; las 2 nocturnas se pagan siempre. **Nunca** se usan nocturnas, dominicales ni festivas para pagar faltas; sin HEO la deuda queda. Las extras se ubican desde el final del turno hacia atrás **saltando las salidas temporales** (ej.: lunes 7:00–21:00, almuerzo 12–13, salida 19:30–20:30 → 2,5 h diurnas + 1 h nocturna). *(Validado con nómina el 10/12/2026.)* | Se elimina el "recorte" de la bolsa: la deuda incluye las horas faltantes de días cortos y solo HEO la paga. El umbral quincenal queda como control de cuadre. |
 | D9 | **Sanción:** el día no se paga y **no se puede compensar** con ninguna extra (ni siquiera HEO). No entra a la deuda ni al umbral; sale como novedad de deducción "día no pagado". | Días de sanción excluidos del umbral y de la nivelación. |
-| D10 | **Saldo histórico:** máximo **4 bloques por empleado**, uno por cada tipo de hora (no se repite el tipo): ordinarias diurnas, nocturnas ordinarias, dominicales/festivas diurnas, dominicales/festivas nocturnas. Aplica igual en "Horas pendientes" y "Horas a deducir" (mockup: "2 de 4 permitidos"). | Validación: `unique(empleado, quincena, sentido, tipo)` y máx. 4 filas. El selector oculta los tipos ya usados. |
+| D10 | **Saldo histórico:** máximo **4 bloques por empleado**, uno por cada tipo de hora (no se repite el tipo): ordinarias diurnas, nocturnas ordinarias, dominicales/festivas diurnas, dominicales/festivas nocturnas. Aplica igual en "Horas pendientes" y "Horas a deducir" (mockup: "2 de 4 permitidos"). *(Validado con nómina el 10/12/2026: el límite es por quincena.)* | Validación: `unique(empleado, quincena, sentido, tipo)` y máx. 4 filas. El selector oculta los tipos ya usados. |
 | D11 | La jornada **no** la cambia un usuario del sistema: la ajusta el programador, y se procura hacerlo al inicio de una quincena. | Sin historial de vigencias. `JornadaDia` queda en BD, editable solo desde el admin de Django. La alerta por correo del documento se mantiene. |
 
 ---
@@ -42,9 +42,9 @@ Conclusión: todo lo de abajo es diseño para un módulo nuevo (propuesta: app `
 horas_efectivas = (salida_principal - entrada_principal) - horas_comida
                 - Σ (salida_temporal_i - entrada_temporal_i)   # entradas/salidas múltiples (D2)
 ```
-- `horas_comida` = **1 h por defecto; 1,5 h en Ciudadela Andina** (D2). Solo cambia si el empleado fue seleccionado en "Gestión de comidas".
+- `horas_comida` = lo que el turno cruza de las franjas de comida del proyecto: almuerzo 12:00–13:00; en Ciudadela Andina también desayuno 8:00–8:30 (D2). Solo cambia si el empleado fue seleccionado en "Gestión de comidas".
 - **Grupo A** (ausentismo AU, permiso no remunerado PNR, sanción): 0 h trabajadas, 0 h de comida.
-- **Grupo B** (incapacidades, permiso remunerado, licencias, vacaciones): se inyecta la jornada de ese día: 8,5 h de lunes a jueves, 8 h el viernes (D1).
+- **Grupo B** (incapacidades, permiso remunerado, licencias, vacaciones): 0 h trabajadas (no suma a las horas totales); su jornada (8,5 h de lunes a jueves, 8 h el viernes) queda como hueco que cubren las HEO sobrantes (D1).
 
 ### 1.2 Validaciones al registrar
 | Regla | Fuente |
@@ -134,14 +134,14 @@ El informe quincenal tiene 9 columnas: nombre, los 4 tipos de extra, resumen de 
 flowchart TD
     A[Empleado con novedad asignada] --> B{¿Grupo de la novedad?}
     B -- Grupo A: AU, PNR, sanción --> A0[horas = 0, comida = 0, congelado]
-    B -- Grupo B: incapacidad, licencia... --> B0[horas = jornada del día 8,5 o 8, congelado]
+    B -- Grupo B: incapacidad, licencia... --> B0[horas = 0; hueco = jornada del día 8,5 o 8, congelado]
     B -- Asistencia --> C[Registrar entrada y salida principal]
     C --> D{salida == entrada?}
     D -- Sí --> DE[Error: bloquear avance]
     D -- No --> D2[Si salida < entrada: salida pasa al día siguiente]
     D2 --> E{¿Seleccionado en gestión de comidas?}
     E -- Sí --> E1[comida = valor digitado]
-    E -- No --> E2[comida = almuerzo del proyecto: 1 h o 1,5 h Ciudadela Andina]
+    E -- No --> E2[comida = lo que el turno cruza de las franjas del proyecto: 12-13; Ciudadela Andina también 8-8:30]
     E1 --> F[base = salida - entrada - comida]
     E2 --> F
     F --> G{¿Tiene salidas temporales múltiples?}
@@ -163,15 +163,16 @@ flowchart TD
     R --> U[días_hábiles desde primer registro, sin sáb/dom/festivos]
     U --> U2[Restar días de retiro y días AU/PNR]
     U2 --> U3[umbral = Σ jornada de cada día hábil]
-    U3 --> T[total = Σ horas_efectivas + horas Grupo B]
+    U3 --> T[total = Σ horas_efectivas de los días de asistencia; huecos = Σ jornada de días Grupo B]
     T --> C1[Por cada día: clasificar las horas por encima de la jornada, y todo sáb/dom/festivo]
     C1 --> F[faltantes = Σ horas que le faltaron en días hábiles cortos]
     F --> N[deuda = Σ jornada de días AU+PNR + faltantes]
     N --> N1{HEO >= deuda?}
     N1 -- Sí: Escenario A --> NA[HEO = HEO - deuda, deuda = 0]
     N1 -- No: Escenario B --> NB[deuda = deuda - HEO, HEO = 0]
-    NA --> H[Sumar saldo histórico a favor]
-    NB --> H
+    NA --> GB[Hueco Grupo B: HEO = HEO - min HEO, huecos; si no alcanza, no se debe nada]
+    NB --> GB
+    GB --> H[Sumar saldo histórico a favor]
     H --> D[Generar novedades de deducción y préstamos]
     D --> O[Fila del informe: 9 columnas]
 ```
@@ -193,8 +194,9 @@ GRUPO_B: Set[str] = {"INCAPACIDAD_GENERAL", "INCAPACIDAD_TRABAJO",
 model JornadaDia:            # D1: una fila por día de la semana
     dia_semana: int          # 0=lunes ... 4=viernes
     horas: Decimal           # lun-jue 8.5, vie 8.0
-model Proyecto (existente) + campo nuevo:
-    horas_almuerzo_defecto: Decimal = 1.0     # D2: Ciudadela Andina = 1.5
+# D2 (validado): sin campo en Proyecto. Franjas de comida por proyecto en liquidacion.py:
+#   COMIDAS_POR_DEFECTO = [almuerzo 12:00-13:00]
+#   COMIDAS_POR_PROYECTO = {'ciudadela andina': [desayuno 8:00-8:30, almuerzo 12:00-13:00]}
 
 function jornada(fecha: Date) -> Decimal:
     if not es_habil(fecha): return 0           # sáb, dom, festivo
@@ -229,8 +231,9 @@ function validar_registro(reg: RegistroDiario) -> List[str]:
 # ====== 2. Horas efectivas del día (D2) ======
 function horas_efectivas(reg: RegistroDiario) -> Decimal:
     if reg.novedad in GRUPO_A: return 0
-    if reg.novedad in GRUPO_B: return jornada(reg.fecha)          # 8.5 o 8
-    almuerzo: Decimal = reg.comida_personalizada ?? reg.proyecto.horas_almuerzo_defecto
+    if reg.novedad in GRUPO_B: return 0     # D1 (validado): no suma horas; su jornada es un hueco
+    # D2 (validado): lo que el turno cruza de las franjas de comida del proyecto
+    almuerzo: Decimal = reg.comida_personalizada ?? comida_habitual(reg.proyecto, reg.fecha, reg.entrada, reg.salida)
     (ini, fin) = inicio_fin(reg)
     ausencias: Decimal = sum(horas(p_fin - p_ini) for (p_ini, p_fin) in temporales(reg))
     return horas(fin - ini) - almuerzo - ausencias
@@ -290,13 +293,18 @@ function liquidar_empleado(emp: Empleado, q: Quincena) -> FilaInforme:
                              for r in regs if es_habil(r.fecha) and r.novedad == "ASISTENCIA")
     deuda: Decimal = sum(jornada(r.fecha) for r in regs if r.novedad in {"AU", "PNR"}) + faltantes
 
+    huecos: Decimal = sum(jornada(r.fecha) for r in regs if r.novedad in GRUPO_B)
     # Control de calidad: el umbral del documento debe cuadrar con el cálculo día a día
-    assert total - umbral == sum(bolsa.values()) - faltantes   # los días de sanción salen del umbral (D9)
+    # (D1 validado: el umbral incluye los días de Grupo B, que no suman a total)
+    assert total - umbral == sum(bolsa.values()) - faltantes - huecos   # los días de sanción salen del umbral (D9)
 
     # Nivelación: SOLO HEO paga deuda; nocturnas, dominicales y festivas nunca (D4, D8); sanciones fuera
     pago: Decimal = min(bolsa[HEO_DIURNA], deuda)
     bolsa[HEO_DIURNA] -= pago               # Escenario A si deuda queda en 0
     deuda -= pago                           # Escenario B si deuda > 0
+
+    # D1 (validado): el hueco del Grupo B lo cubren las HEO sobrantes; si no alcanzan, no se debe nada
+    bolsa[HEO_DIURNA] -= min(bolsa[HEO_DIURNA], huecos)
 
     # Saldo histórico: después de la nivelación, aislado
     for bloque in SaldoHistorico.filter(empleado=emp, quincena=q, sentido="FAVOR"):

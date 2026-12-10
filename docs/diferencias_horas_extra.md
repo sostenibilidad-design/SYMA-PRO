@@ -5,28 +5,39 @@
 caracterización `registro_asistencia/tests/test_liquidacion.py`, que dejan fijado el resultado ACTUAL (los tests de
 cada diferencia llevan «DIFERENCIA» en su descripción).
 
-**Estado:** D1, D2, D8, D10 y D11 están pendientes de validación con nómina. No se corrigen hasta entonces: quedan
-para el ítem 14, «Alinear liquidación con D1–D11». D3 se corrige en el ítem 4 (bugs del paso 5).
+**Estado:** las diferencias se validaron con nómina el 10/12/2026 (ver «Decisiones de nómina» abajo). D1 y D2: el
+código es correcto y `docs/horas_extra.md` ya se actualizó. D8 y D10: el documento es correcto; se corrigen en los
+ítems 14 y 15. D11 queda como está. D3 se corrige en el ítem 4 (bugs del paso 5).
+
+## Decisiones de nómina (10/12/2026)
+
+| Decisión | Cuál es la regla correcta | Qué se hace |
+|---|---|---|
+| D1 Grupo B | **El código.** Vacaciones, incapacidad, licencia y permiso remunerado no suman horas; el sábado trabajado cubre el hueco y no genera extras. | `horas_extra.md` actualizado. El código no cambia. |
+| D2 Almuerzo | **El código.** Solo se resta lo que el turno cruza de las franjas de comida. | `horas_extra.md` actualizado. El código no cambia. |
+| D8 Salidas temporales | **El documento.** Las extras siguen siendo las horas que pasan la jornada, pero al ubicarlas desde el final del turno hacia atrás se saltan los tramos de salida temporal. Ej.: lunes 7:00–21:00, almuerzo 12–13, salida 19:30–20:30 → 2,5 h diurnas + 1 h nocturna. | Ítem 14: corregir `extras_del_dia`. El test `test_salida_temporal_en_la_cola_del_turno` cambia a propósito a 2,5 h diurnas + 1 h nocturna. |
+| D10 Históricas | **El documento.** Máximo 4 bloques por empleado y por quincena, sin repetir el tipo. | Ítem 15: validar el límite por quincena. |
+| D11 Jornada | Se queda como está. | Ningún cambio: la jornada sigue en el código (`JORNADAS_POR_DEFECTO`) y no hay correo. |
 
 ## Resumen
 
 | Decisión | ¿Coincide? | Se trata en |
 |---|---|---|
-| D1 Jornada y Grupo B | ❌ La jornada sí; el Grupo B no | Ítem 14 |
-| D2 Almuerzo y salidas temporales | ❌ Parcial | Ítem 14 |
+| D1 Jornada y Grupo B | ✅ Validado: el código es correcto | — (documento actualizado) |
+| D2 Almuerzo y salidas temporales | ✅ Validado: el código es correcto | — (documento actualizado) |
 | D3 Turnos que pasan de medianoche | ❌ Parcial | Ítem 4 |
 | D4 Deuda solo con HEO | ✅ | — |
 | D5 Sábado | ✅ | — |
 | D6 Madrugada hacia domingo o festivo | ✅ | — |
 | D7 Sin dinero | ✅ | — |
-| D8 Extras al final del turno | ❌ Parcial | Ítem 14 |
+| D8 Extras al final del turno | ❌ Parcial: el documento es correcto | Ítem 14 |
 | D9 Sanción | ✅ | — |
-| D10 Horas históricas | ❌ | Ítem 14 |
-| D11 Quién cambia la jornada | ❌ Parcial | Ítem 14 |
+| D10 Horas históricas | ❌ El documento es correcto | Ítem 15 |
+| D11 Quién cambia la jornada | ❌ Parcial: se queda como está | — |
 
 HEO = hora extra ordinaria diurna.
 
-## Detalle
+## Detalle (reporte original, antes de la validación con nómina)
 
 | Decisión | Qué dice el documento | Qué hace el código |
 |---|---|---|
