@@ -335,3 +335,4 @@ staticFiles/
 celerybeat-schedule*
 celerybeat.pid
 Documentacion_registro_asistencio.docx
+.claude/settings.local.json
