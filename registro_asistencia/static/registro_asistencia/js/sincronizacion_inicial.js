@@ -68,8 +68,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             })
             .then(response => response.json())
-            .then(data => {
+            .then(async data => {
                 if (data.success) {
+                    // Aviso de quienes faltan en «Cargos» sin retiro; al cerrarlo se abre el calendario
+                    if (data.faltantes_en_cargos && data.faltantes_en_cargos.length && window.Avisos) {
+                        await Avisos.faltantesEnCargos(data.faltantes_en_cargos);
+                    }
                     // ¡Éxito! Cerramos la modal de Drive y abrimos la del Calendario
                     restaurarBoton(btnIniciarConfirmacion, textoOriginal); // Por si la vuelven a abrir
                     if (modalConfirmacion) modalConfirmacion.classList.remove('active');

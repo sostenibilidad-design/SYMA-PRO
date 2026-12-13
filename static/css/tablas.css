@@ -146,3 +146,10 @@ tr:has(input[type="checkbox"]:checked) td{
         height: 61vh;
     }
 }
+
+/* ---------- Personal: estado del empleado ---------- */
+/* Mismo rojo que los retirados del informe quincenal (inf-nombre--retirado en informe_quincenal.css) */
+.estado-inactivo {
+    color: #a40a02;
+    font-weight: 600;
+}

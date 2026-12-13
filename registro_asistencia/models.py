@@ -7,7 +7,8 @@ from usuario.models import Usuario
 
 class MaestroAsistencia(models.Model):
     id = models.BigAutoField(primary_key=True)
-    proyecto = models.ForeignKey(Proyecto, on_delete=models.CASCADE, related_name='asistencias_diarias')
+    # PROTECT: la asistencia es historial; un proyecto con días guardados no se puede borrar
+    proyecto = models.ForeignKey(Proyecto, on_delete=models.PROTECT, related_name='asistencias_diarias')
     fecha = models.DateField()
     estado = models.CharField(max_length=50, default='Borrador')
     creado_en = models.DateTimeField(default=timezone.now)
@@ -37,7 +38,8 @@ class RegistroEntradaSalida(models.Model):
     ]
     id_registro = models.BigAutoField(primary_key=True)
     maestro = models.ForeignKey(MaestroAsistencia, on_delete=models.CASCADE, related_name='registros_empleados')
-    empleado = models.ForeignKey(Empleado, on_delete=models.CASCADE, related_name='registros_asistencia')
+    # PROTECT: un empleado nunca se borra (se inactiva con su novedad «Retiro»); la base rechaza borrar su asistencia
+    empleado = models.ForeignKey(Empleado, on_delete=models.PROTECT, related_name='registros_asistencia')
     
     novedad = models.CharField(max_length=100, choices=NOVEDADES)
     hora_inicio = models.TimeField(null=True, blank=True)

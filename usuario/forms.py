@@ -1,4 +1,6 @@
 from django import forms
+from django.utils import timezone
+from registro_asistencia.servicios.disponibilidad import empleados_disponibles_en
 from .models import Usuario
 from django.contrib.auth.forms import PasswordResetForm
 from django.contrib.auth import get_user_model
@@ -11,6 +13,11 @@ class UsuarioForm(forms.ModelForm):
         # Lista blanca: is_superuser, is_staff, is_active, permisos y debe_cambiar_password los decide el servidor,
         # nunca el formulario (si no, quien envíe el POST puede hacerse administrador).
         fields = ['tipo_registro', 'nombre_completo', 'cedula', 'cargo', 'empleado', 'correo', 'area_asignada']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Solo se puede vincular un empleado que no se ha retirado
+        self.fields['empleado'].queryset = empleados_disponibles_en(timezone.localdate())
 
 class CustomPasswordResetForm(PasswordResetForm):
     email = forms.EmailField(label="Correo", max_length=254)

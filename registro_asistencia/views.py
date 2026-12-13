@@ -25,16 +25,17 @@ from django.utils.text import get_valid_filename
 
 from .models import MaestroAsistencia,RegistroEntradaSalida,RegistroComida,EntradaSalidaMultiple,HoraHistorica,Festivo
 from .festivos import FestivosNoDisponibles
+from .servicios.disponibilidad import empleados_disponibles_en, faltantes_sin_retiro
+from .servicios.estado_empleado import recalcular_estado
 from .liquidacion import (
     jornada_min, JORNADAS_POR_DEFECTO, DiaEmpleado, dias_habiles, liquidar, extras_del_dia, horas_de, comida_habitual_min,
     comidas_habituales_del_turno, minutos_efectivos, es_habil, ultimo_dia_habil_antes,
-    HEO, NOCTURNA, DOM_DIURNA, DOM_NOCTURNA, ASISTENCIA, RETIRO, DESCANSO, TIPOS, NOMBRES_TIPO,
+    HEO, NOCTURNA, DOM_DIURNA, DOM_NOCTURNA, ASISTENCIA, DESCANSO, TIPOS, NOMBRES_TIPO,
 )
 from proyectos.models import Proyecto
 from core.excel import texto_excel
 from usuario.decoradores import permiso_requerido
 from personal.google_drive_utils import fetch_and_store_empleados
-from personal.tasks import root_folder_id
 from personal.models import Empleado
 from medicion_rendimiento.models import MedicionCuadrilla, Cumplimiento
 
@@ -50,7 +51,8 @@ def permiso_registro(accion, json=False):
 @require_POST
 def sincronizar_drive_inicial(request, id_proyecto):
     try:
-        fetch_and_store_empleados(root_folder_id=root_folder_id, modulo='registro')
+        # La carpeta de Drive sale de settings.DRIVE_CARGOS_FOLDER_ID
+        fetch_and_store_empleados(modulo='registro')
     except Exception:
         # El detalle va al registro del servidor; al navegador no se le muestran rutas ni mensajes internos
         logger.exception("Falló la sincronización con Drive")
@@ -58,7 +60,9 @@ def sincronizar_drive_inicial(request, id_proyecto):
 
     # Pequeña pausa para que la animación del botón se vea fluida
     time.sleep(1)
-    return JsonResponse({'success': True, 'mensaje': 'Base de datos sincronizada'})
+    # Aviso: personas que faltan en «Cargos» sin retiro registrado (siguen activas)
+    faltantes = [{'nombre': e.nombre_completo, 'cedula': e.cedula} for e in faltantes_sin_retiro()]
+    return JsonResponse({'success': True, 'mensaje': 'Base de datos sincronizada', 'faltantes_en_cargos': faltantes})
 
 
 @permiso_registro('ver')
@@ -349,11 +353,13 @@ def url_quincena_de_fecha(id_proyecto, fecha_str):
     return reverse('registro_asistencia', args=[id_proyecto, fecha.year, fecha.month, quincena, fecha.day])
 
 
-def empleados_retirados_antes_de(fecha):
-    """Cédulas de los empleados con novedad «Retiro» registrada en un día anterior a `fecha`."""
-    return RegistroEntradaSalida.objects.filter(
-        novedad=RETIRO, maestro__estado='Completado', maestro__fecha__lt=fecha,
-    ).values('empleado_id')
+def empleados_seleccionables(proyecto, fecha):
+    """Empleados que se pueden registrar en el proyecto ese día: cargos de obra y sin retiro vigente anterior."""
+    return empleados_disponibles_en(fecha, Empleado.objects.filter(
+        Q(cargo__icontains='ayudante') | Q(cargo__icontains='oficial') |
+        Q(cargo__icontains='maestro') | Q(cargo__icontains='almacenista'),
+        ubicacion=proyecto,
+    )).order_by('nombre_completo')
 
 
 @permiso_registro('registrar')
@@ -375,7 +381,7 @@ def paso_1_novedades(request, id_proyecto):
         datos_paso1 = {}
         
         # Solo empleados de este proyecto y novedades conocidas: lo demás que llegue en el POST se ignora
-        ids_del_proyecto = {str(pk) for pk in Empleado.objects.filter(ubicacion=proyecto_actual).values_list('pk', flat=True)}
+        ids_del_proyecto = {str(pk) for pk in empleados_seleccionables(proyecto_actual, fecha_str).values_list('pk', flat=True)}
         for emp_id in empleados_confirmados:
             novedad = request.POST.get(f'novedad_{emp_id}')
             if emp_id in ids_del_proyecto and novedad in MAPEO_DB_NOVEDADES:
@@ -409,16 +415,8 @@ def paso_1_novedades(request, id_proyecto):
         }
     )
 
-    cargos_permitidos = Empleado.objects.filter(
-        Q(cargo__icontains='ayudante') |
-        Q(cargo__icontains='oficial') |
-        Q(cargo__icontains='maestro')|
-        Q(cargo__icontains='almacenista'),
-        ubicacion=proyecto_actual
-    ).exclude(
-        # Retirado: inactivo desde el día siguiente a la fecha de su novedad «Retiro»
-        pk__in=empleados_retirados_antes_de(fecha_str)
-    ).order_by('nombre_completo')
+    # Retirado: no aparece desde el día siguiente a la fecha de su novedad «Retiro» (salvo reactivación)
+    cargos_permitidos = empleados_seleccionables(proyecto_actual, fecha_str)
 
     context = {
         'proyecto_actual': proyecto_actual,
@@ -1122,6 +1120,8 @@ def paso_5_vista_previa(request, id_proyecto):
         # 5. Cambiar el estado del Maestro a "Completado"
         maestro_actual.estado = 'Completado'
         maestro_actual.save()
+        # Un Retiro guardado (solo cuenta en días completados) cambia el estado del empleado en Personal
+        recalcular_estado(datos_paso1.keys(), timezone.localdate())
 
         # 6. Destruir los datos temporales de la mochila
         for k in ['datos_paso1', 'datos_paso2', 'datos_paso3', 'datos_paso4', 'datos_comidas', 'datos_multiples', 'datos_comentarios', 'datos_historicas', 'fecha_asistencia']:
@@ -1351,6 +1351,7 @@ def actualizar_registro(request, id_proyecto, id_registro):
             if errores:
                 return JsonResponse({'success': False, 'errores': errores}, status=400)
             aplicar_actualizacion(registro, datos)
+            recalcular_estado([registro.empleado_id], timezone.localdate())   # poner o quitar un Retiro
         return JsonResponse({'success': True})
 
     registro = get_object_or_404(consulta, pk=id_registro)
@@ -1853,8 +1854,13 @@ def eliminar_dias(request, id_proyecto):
     if not fechas:
         return JsonResponse({'success': False, 'error': 'No se seleccionó ningún día'}, status=400)
 
-    # El delete en cascada borra también los RegistroEntradaSalida de cada día.
-    MaestroAsistencia.objects.filter(proyecto=proyecto_actual, fecha__in=fechas).delete()
+    with transaction.atomic():
+        dias = MaestroAsistencia.objects.filter(proyecto=proyecto_actual, fecha__in=fechas)
+        # Se leen antes de borrar: si alguno tenía un Retiro, su estado se recalcula después
+        cedulas = list(RegistroEntradaSalida.objects.filter(maestro__in=dias).values_list('empleado_id', flat=True))
+        # El delete en cascada borra también los RegistroEntradaSalida de cada día.
+        dias.delete()
+        recalcular_estado(cedulas, timezone.localdate())
     return JsonResponse({'success': True, 'eliminados': len(fechas)})
 
 

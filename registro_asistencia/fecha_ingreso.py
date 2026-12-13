@@ -6,12 +6,14 @@ from django.db.models import Max, Min
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from personal.models import Empleado
 from .festivos import FestivosNoDisponibles
 from .liquidacion import ASISTENCIA, DESCANSO, RETIRO, dias_habiles, es_habil, minutos_efectivos
 from .models import MaestroAsistencia, RegistroEntradaSalida
+from .servicios.estado_empleado import recalcular_estado
 from .views import (
     TIPOS_COMIDA, aplicar_actualizacion, cedulas_con_historial, contexto_campos_registro, datos_quincena,
     dia_de_registro, permiso_registro, respuesta_comidas_habituales, validar_actualizacion,
@@ -409,5 +411,6 @@ def fecha_ingreso_eliminar(request, id_proyecto, anio, mes, quincena, cedula):
         eliminados = a_borrar.count()     # .delete() también cuenta las comidas y horas borradas en cascada
         # El borrado en cascada se lleva también sus comidas, salidas múltiples y horas históricas
         a_borrar.delete()
+        recalcular_estado([empleado.pk], timezone.localdate())    # si se borró un Retiro, vuelve a activo
 
     return JsonResponse({'success': True, 'eliminados': eliminados})

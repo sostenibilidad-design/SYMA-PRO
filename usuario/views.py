@@ -15,7 +15,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 from .forms import UsuarioForm
 from .models import Usuario, Funcionalidad
-from personal.models import Empleado
+from django.utils import timezone
+from registro_asistencia.servicios.disponibilidad import empleados_disponibles_en
 from usuario.decoradores import permiso_requerido
 from usuario.utils import sincronizar_permisos_usuario, eliminar_permisos_usuario, armar_permisos
 
@@ -70,7 +71,7 @@ def usuario(request):
 @permiso_requerido('usuario', 'usuario', 'registrar')
 def registrar_usuario (request):
 
-    empleados = Empleado.objects.all()
+    empleados = empleados_disponibles_en(timezone.localdate())   # sin retirados
     funcionalidades = Funcionalidad.objects.all().order_by('app', 'submodulo')
     tree = {}
 

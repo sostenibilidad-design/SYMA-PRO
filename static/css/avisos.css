@@ -1,4 +1,4 @@
-/* Ventanas de aviso del registro: advertencia de modificación e información incompleta (las crea avisos.js) */
+/* Ventanas de aviso (las crea avisos.js): registro de asistencia y Personal */
 .av-overlay {
     position: fixed;
     inset: 0;
@@ -84,4 +84,30 @@
     outline: 2px solid #a40a02;
     outline-offset: 1px;
     border-radius: 6px;
+}
+
+/* Botón pequeño que vuelve a abrir un aviso cerrado (ej.: «⚠ 3 faltantes en Cargos» en Personal) */
+.av-recordatorio {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 5px 12px;
+    border: 1px solid #a40a02;
+    border-radius: 8px;
+    background: transparent;
+    color: #a40a02;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.av-recordatorio:hover {
+    background: #fbeaea;
+}
+
+.av-recordatorio:focus-visible {
+    outline: 3px solid #f5a623;
+    outline-offset: 2px;
 }

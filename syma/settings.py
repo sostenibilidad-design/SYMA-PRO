@@ -10,6 +10,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 GOOGLE_CREDENTIALS_FILE = os.path.join(BASE_DIR, "credentials.json")
 
+# Carpeta raíz de Drive con el archivo de personal («Cargos»): <raíz>/<año>/<mes>/<archivo con 1Q o 2Q en el nombre>.
+# En local se puede apuntar a una copia de prueba con DRIVE_CARGOS_FOLDER_ID en el .env.
+DRIVE_CARGOS_FOLDER_ID = os.environ.get("DRIVE_CARGOS_FOLDER_ID", "1aN_dq95lckVrCo6NWMMqjRinV3XTkOCP")
+
 if os.path.exists(GOOGLE_CREDENTIALS_FILE):
     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = GOOGLE_CREDENTIALS_FILE
 

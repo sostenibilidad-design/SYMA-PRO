@@ -1,6 +1,7 @@
-// Ventanas emergentes de aviso del registro (se usan en los pasos, la vista previa y la actualización individual).
+// Ventanas emergentes de aviso (registro de asistencia y Personal).
 //   Avisos.confirmarEliminarMultiples(nombres) -> Promise<boolean>   «Advertencia de modificación»
 //   Avisos.informacionIncompleta(items)        -> Promise            «Información incompleta», items = [{nombre, faltan: []}]
+//   Avisos.faltantesEnCargos(items)            -> Promise            faltan en «Cargos» sin retiro, items = [{nombre, cedula, desde?}]
 (function () {
     const SVG = 'http://www.w3.org/2000/svg';
 
@@ -110,6 +111,16 @@
                 parrafos: [intro, [{ negrita: 'Para continuar, por favor completa lo siguiente:' }]],
                 lista: uno ? items[0].faltan : items.map((i) => `${i.nombre}: ${i.faltan.join(', ')}`),
                 principal: 'Completar datos',
+            });
+        },
+
+        faltantesEnCargos(items) {
+            return mostrar({
+                titulo: 'Personas que faltan en la hoja Cargos sin retiro registrado',
+                parrafos: ['Siguen activas porque no tienen la novedad «Retiro». Regístrala o vuelve a incluirlas en la ' +
+                    'hoja Cargos; puedes volver a ver este aviso desde el botón de Personal.'],
+                lista: items.map((i) => `${i.nombre} (C.C. ${i.cedula})` + (i.desde ? ` · falta desde ${i.desde}` : '')),
+                principal: 'Entendido',
             });
         },
     };

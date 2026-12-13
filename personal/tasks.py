@@ -6,13 +6,11 @@ from .google_drive_utils import fetch_and_store_empleados
 
 logger = logging.getLogger(__name__)
 
-root_folder_id = "1aN_dq95lckVrCo6NWMMqjRinV3XTkOCP"
-
 @shared_task(bind=True)
 def fetch_empleados_task(self):
     logger.info("Celery: Iniciando fetch_empleados_task")
     try:
-        result = fetch_and_store_empleados(root_folder_id)
+        result = fetch_and_store_empleados()
         logger.info(f"Celery: Resultado: {result}")
         return result
     except Exception as e:

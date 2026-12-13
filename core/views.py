@@ -264,7 +264,7 @@ def ejecutar_tareas_cron(request, nombre_tarea):
             
         elif nombre_tarea == 'drive':
             # Ejecutamos tu función con el ID de la carpeta de Google Drive
-            resultado = fetch_and_store_empleados("1aN_dq95lckVrCo6NWMMqjRinV3XTkOCP")
+            resultado = fetch_and_store_empleados()
             return HttpResponse(f"✅ Sincronización Drive completada: {resultado}")
             
         else:

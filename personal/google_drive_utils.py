@@ -11,12 +11,14 @@ import pandas as pd
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 from .models import Empleado
+from .retiros import conciliar_con_cargos
 from core.sincronizacion_actividades import procesar_actividades_excel
 
 # CONFIGURACIÓN
@@ -167,7 +169,8 @@ def extraer_valores_hora(df: pd.DataFrame) -> Dict[str, Decimal]:
 
 
 # FUNCIÓN PRINCIPAL
-def fetch_and_store_empleados(root_folder_id: str, modulo: str = "medicion") -> str:
+def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion") -> str:
+    root_folder_id = root_folder_id or settings.DRIVE_CARGOS_FOLDER_ID
 
     service = get_drive_service()
     today = datetime.today()
@@ -272,10 +275,9 @@ def fetch_and_store_empleados(root_folder_id: str, modulo: str = "medicion") -> 
                     empleado_db.save()
                     actualizados_count += 1
 
-        # 🟥 CASO 3: Eliminamos de la BD a quienes ya no aparecen en el Excel de Drive
-        eliminados_count, _ = Empleado.objects.exclude(cedula__in=cedulas_excel).delete()
-        if eliminados_count > 0:
-            print(f"🗑️ [ELIMINACIÓN] Se borraron {eliminados_count} empleados que ya no figuran en Drive.")
+        # CASO 3: quienes ya no aparecen en «Cargos» NUNCA se borran (su asistencia es historial):
+        # con Retiro registrado quedan inactivos; sin Retiro siguen activos y salen en el aviso de Personal.
+        conciliacion = conciliar_con_cargos(cedulas_excel, timezone.localdate())
 
         
     # LLAMAMOS AL CORE PARA SINCRONIZAR LAS ACTIVIDADES CON EL MISMO EXCEL
@@ -284,14 +286,16 @@ def fetch_and_store_empleados(root_folder_id: str, modulo: str = "medicion") -> 
     except Exception as e:
         print(f"❌ Error en el CORE al sincronizar actividades: {e}")
 
-    resumen = f"Sincronización Empleados: {nuevos_count} nuevos, {actualizados_count} actualizados, {eliminados_count} eliminados."
+    resumen = (f"Sincronización Empleados: {nuevos_count} nuevos, {actualizados_count} actualizados, "
+               f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
     print(f"📊 {resumen}")
     
     if os.path.exists(tmp_path):
         os.remove(tmp_path)
 
     # El reporte detallado final que devolverá Celery o la vista manual
-    resumen = f"Proceso completado con éxito: {nuevos_count} nuevos, {actualizados_count} actualizados, {eliminados_count} eliminados."
+    resumen = (f"Proceso completado con éxito: {nuevos_count} nuevos, {actualizados_count} actualizados, "
+               f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
     print(f"📊 RESUMEN SINCRONIZACIÓN: {resumen}")
     return resumen
 """

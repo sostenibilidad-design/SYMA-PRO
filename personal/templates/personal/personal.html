@@ -9,6 +9,7 @@
 
 {% block extra_styles %}
 <link rel="stylesheet" href="{% static 'css/tablas.css' %}">
+<link rel="stylesheet" href="{% static 'css/avisos.css' %}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 {% endblock %}
 
@@ -17,6 +18,13 @@
 
 {% block content %}
     <h2 class="titulo-seccion">Personal</h2>
+
+    {% if faltantes %}
+        {# La ventana se abre sola al entrar (faltantes.js); este botón la vuelve a abrir después de cerrarla #}
+        <button type="button" id="btn-faltantes" class="av-recordatorio">
+            ⚠ {{ faltantes|length }} faltante{{ faltantes|length|pluralize }} en Cargos
+        </button>
+    {% endif %}
 
     <div class="tabla-contenedor-relativo">
         <section class="tabla">
@@ -29,6 +37,8 @@
                             <th>Cargo</th>
                             {% if user|has_perm:"personal,personal,salarios" %}<th>Salario</th>{% endif %}
                             <th>Ubicación</th>
+                            <th>Estado</th>
+                            <th>Fecha de retiro</th>
                         </tr>
                     </thead>
                     
@@ -41,11 +51,13 @@
                                 <td>{{ item.cargo }}</td>
                                 {% if user|has_perm:"personal,personal,salarios" %}<td>$ {{ item.salario|cop }}</td>{% endif %}
                                 <td>{{ item.ubicacion }}</td>
+                                <td>{% if item.activo %}Activo{% else %}<span class="estado-inactivo" title="Retirado el {{ item.fecha_retiro|date:'d/m/Y' }}">Inactivo</span>{% endif %}</td>
+                                <td>{{ item.fecha_retiro|date:"d/m/Y"|default:"--" }}</td>
                             </tr>
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="6">No hay empleados registrados.</td>
+                                <td colspan="{% if user|has_perm:'personal,personal,salarios' %}7{% else %}6{% endif %}">No hay empleados registrados.</td>
                             </tr>
                         {% endif %}
 
@@ -54,6 +66,7 @@
                                 <td></td>
                                 <td></td>
                                 <td></td>
+                                {% if user|has_perm:"personal,personal,salarios" %}<td></td>{% endif %}
                                 <td></td>
                                 <td></td>
                                 <td></td>
@@ -71,7 +84,7 @@
 {% endblock %}
 
 {% block tabla_botones %}
-    <form id="form-sync-personal" action="{% url 'sincronizar_personal' %}" method="post" style="display: none;">
+    <form id="form-sync-personal" action="{% url 'sincronizar_personal' %}" method="post" hidden>
         {% csrf_token %}  </form>
 
     <a href="#" onclick="sincronizarDatos(event)" id="btnAgregar" class="gris drive">
@@ -80,6 +93,11 @@
 {% endblock %}
 
 {% block scripts %}
+    {% if faltantes %}
+        {{ faltantes|json_script:"datos-faltantes" }}
+        <script src="{% static 'js/avisos.js' %}"></script>
+        <script src="{% static 'personal/js/faltantes.js' %}"></script>
+    {% endif %}
 
     <script>
         function sincronizarDatos(event) {

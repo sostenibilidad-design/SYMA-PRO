@@ -28,6 +28,7 @@ from .forms import MedicionInicioForm, MedicionFinForm, HistorialCambiosCuadrill
 from .models import MedicionCuadrilla, Cumplimiento, HistorialCambiosCuadrilla, ConsumoAlimento, ConfiguracionAlerta
 from personal.models import Empleado
 from personal.tasks import fetch_empleados_task
+from registro_asistencia.servicios.disponibilidad import empleados_disponibles_en
 from usuario.models import Usuario
 from proyectos.models import Proyecto
 from core.excel import texto_excel
@@ -208,10 +209,11 @@ def medicion_por_cuadrilla(request, id_proyecto):
 
     filas_vacias = max(0, 20 - len(pagina))
 
-    empleados = Empleado.objects.filter(
+    # Para armar cuadrillas solo se elige a quien no se ha retirado
+    empleados = empleados_disponibles_en(timezone.localdate(), Empleado.objects.filter(
         (Q(cargo__icontains='oficial') | Q(cargo__icontains='ayudante') | Q(cargo__icontains='contratista')) &
         Q(ubicacion__icontains=proyecto_actual.nombre)
-    ).order_by('nombre_completo')
+    )).order_by('nombre_completo')
 
     # Agrupar por la columna "Cuadrilla" de Drive (vacía = sin cuadrilla)
     grupos_cuadrilla = {}
@@ -398,6 +400,9 @@ def actualizar_cuadrilla(request, id):
             empleados_a_remover = []  # Cédulas que salieron
             empleados_a_agregar = []  # Instancias Empleado que entraron
             historiales_creados = []
+            # Nadie retirado antes de la fecha de la medición puede ENTRAR a la cuadrilla
+            disponibles = empleados_disponibles_en(medicion.fecha)
+            rechazados = []
 
             for cambio in cambios:
                 cedula = cambio.get('cedula')
@@ -432,6 +437,9 @@ def actualizar_cuadrilla(request, id):
                         historial.hora_salida = hora_cambio
                         empleados_a_remover.append(cedula)
                     elif tipo == 'entro':
+                        if not disponibles.filter(pk=empleado.pk).exists():
+                            rechazados.append(empleado.nombre_completo)   # antes de guardar historial y comidas
+                            continue
                         historial.quien_entro = empleado
                         historial.nombre_entrada = empleado.nombre_completo
                         historial.hora_entrada = hora_cambio
@@ -458,6 +466,10 @@ def actualizar_cuadrilla(request, id):
                 except Empleado.DoesNotExist:
                     print(f"Warning: Empleado no encontrado. Omitido.")
                     continue
+
+            if rechazados:
+                messages.warning(request, f"No se agregó a la cuadrilla (retirados antes del {medicion.fecha:%d/%m/%Y}): "
+                                          f"{', '.join(rechazados)}.")
 
             if not historiales_creados:
                 messages.error(request, "No se procesó ningún cambio válido.")
@@ -561,9 +573,14 @@ def actualizar_cuadrilla(request, id):
         return redirect('actividad_cuadrilla', id_proyecto=medicion.proyecto.id_proyectos)
 
     # GET: Renderizar modal 
-    todos = Empleado.objects.filter(
+    # Disponibles en la fecha de la medición + quienes YA están en la cuadrilla (para poder registrar su salida)
+    candidatos = Empleado.objects.filter(
         (Q(cargo__icontains='oficial') | Q(cargo__icontains='ayudante') | Q(cargo__icontains='contratista')) &
         Q(ubicacion__icontains=medicion.proyecto.nombre)
+    )
+    todos = candidatos.filter(
+        Q(pk__in=empleados_disponibles_en(medicion.fecha, candidatos).values('pk'))
+        | Q(pk__in=medicion.empleados.values('pk'))
     ).order_by("nombre_completo")
 
     activos = []

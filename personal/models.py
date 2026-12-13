@@ -8,6 +8,14 @@ class Empleado(models.Model):
     ubicacion = models.CharField(max_length=255, null=True, blank=True)
     cuadrilla = models.CharField(max_length=100, null=True, blank=True)
 
+    # Estado: lo mantiene la sincronización con «Cargos» Un empleado nunca se borra.
+    activo = models.BooleanField(default=True)
+    fecha_retiro = models.DateField(null=True, blank=True, help_text="Fecha de su novedad «Retiro» (si está inactivo).")
+    fecha_reactivacion = models.DateField(
+        null=True, blank=True, help_text="Día de la sincronización en que volvió a aparecer en «Cargos» tras un retiro.")
+    falta_en_cargos_desde = models.DateField(
+        null=True, blank=True, help_text="Primer día en que la sincronización no lo encontró en «Cargos».")
+
     class Meta:
         db_table = 'empleados'  # Nombre explícito de la tabla en la BD
         verbose_name = 'Empleado'

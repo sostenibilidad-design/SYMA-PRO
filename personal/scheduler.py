@@ -13,7 +13,7 @@ def scheduled_fetch():
     try:
         close_old_connections()
         logger.info("APScheduler: Iniciando sincronización automática de empleados...")
-        result = fetch_and_store_empleados("1aN_dq95lckVrCo6NWMMqjRinV3XTkOCP")
+        result = fetch_and_store_empleados()
         logger.info(f"APScheduler: Sincronización completada: {result}")
     except Exception as e:
         logger.exception(f"APScheduler: Error durante la sincronización: {e}")

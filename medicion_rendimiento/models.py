@@ -107,7 +107,7 @@ class Cumplimiento(models.Model):
 
 class ConsumoAlimento(models.Model):
     medicion = models.ForeignKey(MedicionCuadrilla, on_delete=models.CASCADE, related_name="consumos")
-    empleado = models.ForeignKey(Empleado, on_delete=models.CASCADE, related_name="consumos_alimento")
+    empleado = models.ForeignKey(Empleado, on_delete=models.PROTECT, related_name="consumos_alimento")
     desayuno = models.BooleanField(default=False)
     almuerzo = models.BooleanField(default=False)
 
