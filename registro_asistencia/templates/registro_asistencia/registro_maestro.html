@@ -6,7 +6,7 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'registro_asistencia/css/registro_pasos.css' %}">
-    <link rel="stylesheet" href="{% static 'registro_asistencia/css/avisos.css' %}">
+    <link rel="stylesheet" href="{% static 'css/avisos.css' %}">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
     <!-- Permite a los pasos hijos agregar su propio CSS (como la cuadrícula) -->
     {% block custom_styles %}{% endblock %}
@@ -255,7 +255,7 @@
 
 
 {% block scripts %}
-    <script src="{% static 'registro_asistencia/js/avisos.js' %}"></script>
+    <script src="{% static 'js/avisos.js' %}"></script>
     <script src="{% static 'registro_asistencia/js/registro_pasos.js' %}"></script>
     {% block custom_scripts %}{% endblock %}
 {% endblock %}
