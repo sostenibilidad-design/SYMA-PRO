@@ -14,6 +14,7 @@ from medicion_rendimiento.models import HistorialCambiosCuadrilla, MedicionCuadr
 from registro_asistencia.servicios.disponibilidad import (
     con_fecha_de_retiro, empleados_disponibles_en, faltantes_sin_retiro,
 )
+from registro_asistencia.servicios.sesion_registro import BorradorSesion
 
 from .base import BaseConBD
 
@@ -101,11 +102,13 @@ class Paso1NovedadesTests(BaseConBD):
 
     def test_el_post_ignora_a_un_retirado_aunque_llegue(self):
         fecha = (RETIRO + timedelta(days=1)).isoformat()
+        self.client.get(self.url, {'fecha': fecha})            # abre el registro (crea su borrador)
         self.client.post(f"{self.url}?fecha={fecha}", {
             'empleados_confirmados[]': ['100', '200'],
             'novedad_100': 'asistencia_normal', 'novedad_200': 'asistencia_normal',
         })
-        self.assertEqual(self.client.session['datos_paso1'], {'100': 'asistencia_normal'})
+        borrador = BorradorSesion(self.client.session, self.proyecto.pk, fecha)
+        self.assertEqual(borrador.obtener('paso1'), {'100': 'asistencia_normal'})
 
 
 class MedicionYUsuarioTests(BaseConBD):

@@ -27,6 +27,7 @@ from .models import MaestroAsistencia,RegistroEntradaSalida,RegistroComida,Entra
 from .festivos import FestivosNoDisponibles
 from .servicios.disponibilidad import empleados_disponibles_en, faltantes_sin_retiro
 from .servicios.estado_empleado import recalcular_estado
+from .servicios.sesion_registro import BorradorSesion, purgar_sesion
 from .liquidacion import (
     jornada_min, JORNADAS_POR_DEFECTO, DiaEmpleado, dias_habiles, liquidar, extras_del_dia, horas_de, comida_habitual_min,
     comidas_habituales_del_turno, minutos_efectivos, es_habil, ultimo_dia_habil_antes,
@@ -387,15 +388,15 @@ def paso_1_novedades(request, id_proyecto):
             if emp_id in ids_del_proyecto and novedad in MAPEO_DB_NOVEDADES:
                 datos_paso1[emp_id] = novedad
                 
-        # Guardamos en la mochila (Sesión)
-        request.session['datos_paso1'] = datos_paso1
-        request.session['fecha_asistencia'] = fecha_str # Guardamos la fecha también
+        # Guardamos en la mochila (sesión), separada por proyecto y fecha
+        BorradorSesion(request.session, id_proyecto, fecha_str).guardar('paso1', datos_paso1)
         
         # Saltamos al Paso 2 llevando la fecha en la URL
         url_paso2 = reverse('paso_2_hora_inicio', args=[id_proyecto])
         return redirect(f"{url_paso2}?fecha={fecha_str}")
         
     limpiar_borradores_vencidos()
+    purgar_sesion(request.session)     # registros abandonados cuyo borrador ya no existe
 
     # Página desde la que se pulsó «Registrar»: la X del registro vuelve allí (si no llega, vuelve a las carpetas)
     origen = request.GET.get('origen', '')
@@ -428,36 +429,37 @@ def paso_1_novedades(request, id_proyecto):
         'titulo_paso': 'Asignar una novedad a cada empleado',
         'titulo_caja_derecha': 'Asignar novedad',
         'url_siguiente': 'paso_2_hora_inicio',
-        'asignaciones_previas': request.session.get('datos_paso1', {}),   # se rearman al volver con «Atrás»
+        'asignaciones_previas': BorradorSesion(request.session, id_proyecto, fecha_str).obtener('paso1'),   # se rearman al volver con «Atrás»
     }
     return render(request, 'registro_asistencia/novedades.html', context)
 
-def descartar_multiples_si_cambia(session, clave, nuevas):
+def descartar_multiples_si_cambia(borrador, clave, nuevas):
     """Quien cambia su hora de entrada o de salida pierde sus entradas y salidas múltiples (evita inconsistencias).
 
-    `clave` es 'datos_paso2' (entradas) o 'datos_paso3' (salidas) y `nuevas` las horas que se van a guardar.
+    `clave` es 'paso2' (entradas) o 'paso3' (salidas) y `nuevas` las horas que se van a guardar.
     """
-    anteriores = session.get(clave, {})
+    anteriores = borrador.obtener(clave)
     cambiaron = {emp for emp, hora in nuevas.items() if emp in anteriores and anteriores[emp] != hora}
-    multiples = session.get('datos_multiples', {})
+    multiples = borrador.obtener('multiples')
     if cambiaron & multiples.keys():
-        session['datos_multiples'] = {emp: filas for emp, filas in multiples.items() if emp not in cambiaron}
+        borrador.guardar('multiples', {emp: filas for emp, filas in multiples.items() if emp not in cambiaron})
 
 
-def empleados_con_multiples(session):
+def empleados_con_multiples(borrador):
     """IDs de los empleados que ya tienen entradas y salidas múltiples en el registro en curso."""
-    return [emp for emp, filas in session.get('datos_multiples', {}).items() if filas]
+    return [emp for emp, filas in borrador.obtener('multiples').items() if filas]
 
 
 @permiso_registro('registrar')
 def paso_2_hora_inicio(request, id_proyecto):
     proyecto_actual = get_object_or_404(Proyecto, pk=id_proyecto)
-    fecha_str = request.GET.get('fecha') or request.session.get('fecha_asistencia')
+    fecha_str = request.GET.get('fecha')
     if not fecha_valida(fecha_str):
         return redirect('registro_anios', id_proyecto=id_proyecto)
 
-    # ABRIMOS LA MOCHILA
-    datos_paso1 = request.session.get('datos_paso1', {})
+    # ABRIMOS LA MOCHILA (la de este proyecto y esta fecha)
+    borrador = BorradorSesion(request.session, id_proyecto, fecha_str)
+    datos_paso1 = borrador.obtener('paso1')
 
     if not datos_paso1:
         # Si intentan entrar directo a la URL, los devolvemos al inicio
@@ -477,8 +479,8 @@ def paso_2_hora_inicio(request, id_proyecto):
                     datos_paso2[emp_id] = hora_asignada
                     
         # Guardamos las horas en la mochila
-        descartar_multiples_si_cambia(request.session, 'datos_paso2', datos_paso2)
-        request.session['datos_paso2'] = datos_paso2
+        descartar_multiples_si_cambia(borrador, 'paso2', datos_paso2)
+        borrador.guardar('paso2', datos_paso2)
         
         # Saltamos al Paso 3 llevando la fecha
         url_paso3 = reverse('paso_3_hora_salida', args=[id_proyecto])
@@ -502,8 +504,8 @@ def paso_2_hora_inicio(request, id_proyecto):
         'titulo_paso': 'Asignar hora de inicio a cada empleado',
         'titulo_caja_derecha': 'Asignar hora de inicio (masivo)',
         'url_siguiente': 'paso_3_hora_salida',
-        'asignaciones_previas': request.session.get('datos_paso2', {}),
-        'con_multiples': empleados_con_multiples(request.session),
+        'asignaciones_previas': borrador.obtener('paso2'),
+        'con_multiples': empleados_con_multiples(borrador),
         'url_atras': f"{reverse('paso_1_novedades', args=[id_proyecto])}?fecha={fecha_str}",
     }
     return render(request, 'registro_asistencia/hora_de_entrada.html', context)
@@ -511,12 +513,13 @@ def paso_2_hora_inicio(request, id_proyecto):
 @permiso_registro('registrar')
 def paso_3_hora_salida(request, id_proyecto):
     proyecto_actual = get_object_or_404(Proyecto, pk=id_proyecto)
-    fecha_str = request.GET.get('fecha') or request.session.get('fecha_asistencia')
+    fecha_str = request.GET.get('fecha')
     if not fecha_valida(fecha_str):
         return redirect('registro_anios', id_proyecto=id_proyecto)
 
     # 1. Abrimos la mochila para ver quiénes traen hora de entrada del Paso 2
-    datos_paso2 = request.session.get('datos_paso2', {})
+    borrador = BorradorSesion(request.session, id_proyecto, fecha_str)
+    datos_paso2 = borrador.obtener('paso2')
 
     if not datos_paso2:
         # Si saltan directo aquí sin pasar por el 2, los devolvemos
@@ -535,8 +538,8 @@ def paso_3_hora_salida(request, id_proyecto):
                 datos_paso3[emp_id] = hora_salida
                 
         # Guardamos en la mochila
-        descartar_multiples_si_cambia(request.session, 'datos_paso3', datos_paso3)
-        request.session['datos_paso3'] = datos_paso3
+        descartar_multiples_si_cambia(borrador, 'paso3', datos_paso3)
+        borrador.guardar('paso3', datos_paso3)
         
         # Saltamos al Paso 4
         url_paso4 = reverse('paso_4_actividades', args=[id_proyecto])
@@ -558,8 +561,8 @@ def paso_3_hora_salida(request, id_proyecto):
         'titulo_paso': 'Asignar hora de salida a cada empleado',
         'titulo_caja_derecha': 'Asignar hora de salida (masivo)',
         'url_siguiente': 'paso_4_actividades',
-        'asignaciones_previas': request.session.get('datos_paso3', {}),
-        'con_multiples': empleados_con_multiples(request.session),
+        'asignaciones_previas': borrador.obtener('paso3'),
+        'con_multiples': empleados_con_multiples(borrador),
         'url_atras': f"{reverse('paso_2_hora_inicio', args=[id_proyecto])}?fecha={fecha_str}",
     }
     return render(request, 'registro_asistencia/hora_de_salida.html', context)
@@ -567,13 +570,14 @@ def paso_3_hora_salida(request, id_proyecto):
 @permiso_registro('registrar')
 def paso_4_actividades(request, id_proyecto):
     proyecto_actual = get_object_or_404(Proyecto, pk=id_proyecto)
-    fecha_str = request.GET.get('fecha') or request.session.get('fecha_asistencia')
+    fecha_str = request.GET.get('fecha')
     if not fecha_valida(fecha_str):
         return redirect('registro_anios', id_proyecto=id_proyecto)
 
     # 1. Abrimos la mochila: Solo pasan los que tienen hora de salida
-    datos_paso3 = request.session.get('datos_paso3', {})
-    datos_paso4 = request.session.get('datos_paso4', {})
+    borrador = BorradorSesion(request.session, id_proyecto, fecha_str)
+    datos_paso3 = borrador.obtener('paso3')
+    datos_paso4 = borrador.obtener('paso4')
 
     if not datos_paso3:
         url_paso3 = reverse('paso_3_hora_salida', args=[id_proyecto])
@@ -588,7 +592,7 @@ def paso_4_actividades(request, id_proyecto):
             if actividad_asignada and len(actividad_asignada) <= 255:
                 datos_paso4[emp_id] = actividad_asignada
                 
-        request.session['datos_paso4'] = datos_paso4
+        borrador.guardar('paso4', datos_paso4)
         url_paso5 = reverse('paso_5_vista_previa', args=[id_proyecto])
         return redirect(f"{url_paso5}?fecha={fecha_str}")
 
@@ -789,13 +793,14 @@ def herramienta_opcional(request, id_proyecto, herramienta):
     if herramienta not in HERRAMIENTAS_OPCIONALES:
         raise Http404("Herramienta no encontrada")
     proyecto_actual = get_object_or_404(Proyecto, pk=id_proyecto)
-    fecha_str = request.GET.get('fecha') or request.session.get('fecha_asistencia')
+    fecha_str = request.GET.get('fecha')
     if not fecha_valida(fecha_str):
         return redirect('registro_anios', id_proyecto=id_proyecto)
 
-    datos_paso1 = request.session.get('datos_paso1', {})
-    datos_paso2 = request.session.get('datos_paso2', {})
-    datos_paso3 = request.session.get('datos_paso3', {})
+    borrador = BorradorSesion(request.session, id_proyecto, fecha_str)
+    datos_paso1 = borrador.obtener('paso1')
+    datos_paso2 = borrador.obtener('paso2')
+    datos_paso3 = borrador.obtener('paso3')
 
     # Cada herramienta exige haber llegado al paso que la desbloquea
     requisito = {'comidas': datos_paso1, 'comentarios': datos_paso2, 'historicas': datos_paso2, 'multiples': datos_paso3}
@@ -829,7 +834,7 @@ def herramienta_opcional(request, id_proyecto, herramienta):
                 _, emp_id, tipo = partes
                 if emp_id in ids_asistencia and tipo in TIPOS_COMIDA and parsear_rango_horas(valor):
                     datos.setdefault(emp_id, {})[tipo] = valor
-            request.session['datos_comidas'] = datos
+            borrador.guardar('comidas', datos)
 
         elif herramienta == 'multiples':
             datos = {}
@@ -853,7 +858,7 @@ def herramienta_opcional(request, id_proyecto, herramienta):
                     if not multiples_solapadas(aceptadas + [horas]):
                         aceptadas.append(horas)
                         multiples.setdefault(emp_id, []).append(valor)
-            request.session['datos_multiples'] = multiples
+            borrador.guardar('multiples', multiples)
 
         elif herramienta == 'comentarios':
             datos = {}
@@ -872,7 +877,7 @@ def herramienta_opcional(request, id_proyecto, herramienta):
             if errores:
                 comentarios_posteados = datos
             else:
-                request.session['datos_comentarios'] = datos
+                borrador.guardar('comentarios', datos)
 
         else:  # historicas
             datos = {'pendientes': {}, 'deducir': {}}
@@ -891,7 +896,7 @@ def herramienta_opcional(request, id_proyecto, herramienta):
                             filas.append({'tipo': tipo, 'cantidad': str(cantidad.quantize(Decimal('0.01')))})
                     if filas:
                         datos[clave][emp_id] = filas[:MAX_HORAS_HISTORICAS]
-            request.session['datos_historicas'] = datos
+            borrador.guardar('historicas', datos)
 
         if not errores:
             return redirect(volver)
@@ -922,10 +927,10 @@ def herramienta_opcional(request, id_proyecto, herramienta):
     }
 
     if herramienta == 'comidas':
-        context['comidas_guardadas'] = request.session.get('datos_comidas', {})
+        context['comidas_guardadas'] = borrador.obtener('comidas')
 
     elif herramienta == 'multiples':
-        context['multiples_guardadas'] = request.session.get('datos_multiples', {})
+        context['multiples_guardadas'] = borrador.obtener('multiples')
         context['principales'] = {
             emp_id: {
                 'entrada': convertir_a_24h(datos_paso2.get(emp_id, '')),
@@ -936,12 +941,12 @@ def herramienta_opcional(request, id_proyecto, herramienta):
 
     elif herramienta == 'comentarios':
         context['comentarios_guardadas'] = (
-            comentarios_posteados if comentarios_posteados is not None else request.session.get('datos_comentarios', {})
+            comentarios_posteados if comentarios_posteados is not None else borrador.obtener('comentarios')
         )
 
     else:  # historicas
         context['tipos_horas'] = HoraHistorica.TIPO_HORAS
-        context['historicas_guardadas'] = request.session.get('datos_historicas', {'pendientes': {}, 'deducir': {}})
+        context['historicas_guardadas'] = borrador.obtener('historicas', {'pendientes': {}, 'deducir': {}})
 
     return render(request, 'registro_asistencia/pasos_opcionales.html', context)
 
@@ -950,18 +955,19 @@ def herramienta_opcional(request, id_proyecto, herramienta):
 @transaction.atomic   # o se guarda todo el día o nada; el bloqueo del maestro evita guardados dobles a la vez
 def paso_5_vista_previa(request, id_proyecto):
     proyecto_actual = get_object_or_404(Proyecto, pk=id_proyecto)
-    fecha_str = request.GET.get('fecha') or request.session.get('fecha_asistencia')
+    fecha_str = request.GET.get('fecha')
     if not fecha_valida(fecha_str):
         return redirect('registro_anios', id_proyecto=id_proyecto)
 
-    datos_paso1 = request.session.get('datos_paso1', {}) 
-    datos_paso2 = request.session.get('datos_paso2', {})  
-    datos_paso3 = request.session.get('datos_paso3', {})  
-    datos_paso4 = request.session.get('datos_paso4', {})  
-    datos_comidas = request.session.get('datos_comidas', {})
-    datos_multiples = request.session.get('datos_multiples', {})
-    datos_comentarios = request.session.get('datos_comentarios', {})
-    datos_historicas = request.session.get('datos_historicas', {'pendientes': {}, 'deducir': {}})
+    borrador = BorradorSesion(request.session, id_proyecto, fecha_str)
+    datos_paso1 = borrador.obtener('paso1')
+    datos_paso2 = borrador.obtener('paso2')
+    datos_paso3 = borrador.obtener('paso3')
+    datos_paso4 = borrador.obtener('paso4')
+    datos_comidas = borrador.obtener('comidas')
+    datos_multiples = borrador.obtener('multiples')
+    datos_comentarios = borrador.obtener('comentarios')
+    datos_historicas = borrador.obtener('historicas', {'pendientes': {}, 'deducir': {}})
 
     if not datos_paso1:
         url_paso1 = reverse('paso_1_novedades', args=[id_proyecto])
@@ -1010,7 +1016,7 @@ def paso_5_vista_previa(request, id_proyecto):
                 datos_comentarios[emp_id] = {'comentario': comentario, 'link': link}
         if errores:
             # No se guarda nada: se conserva lo escrito y se vuelve a mostrar la tabla con el aviso
-            request.session['datos_comentarios'] = datos_comentarios
+            borrador.guardar('comentarios', datos_comentarios)
 
     # PROCESO DE GUARDADO EN BASE DE DATOS
     if request.method == 'POST' and not errores:
@@ -1018,8 +1024,7 @@ def paso_5_vista_previa(request, id_proyecto):
         maestro_actual = get_object_or_404(MaestroAsistencia.objects.select_for_update(), proyecto=proyecto_actual, fecha=fecha_str)
         if maestro_actual.estado == 'Completado':
             # Otro registro de esa fecha se guardó antes (por ejemplo, desde otra pestaña): no se sobrescribe
-            for k in ['datos_paso1', 'datos_paso2', 'datos_paso3', 'datos_paso4', 'datos_comidas', 'datos_multiples', 'datos_comentarios', 'datos_historicas', 'fecha_asistencia']:
-                request.session.pop(k, None)
+            borrador.limpiar()
             return redirect(f"{url_quincena_de_fecha(id_proyecto, fecha_str)}?ya_registrado=1")
         
         # 2. Jornada de ese día (8,5 h de lunes a jueves, 8 h el viernes; 0 en fin de semana y festivos)
@@ -1123,10 +1128,8 @@ def paso_5_vista_previa(request, id_proyecto):
         # Un Retiro guardado (solo cuenta en días completados) cambia el estado del empleado en Personal
         recalcular_estado(datos_paso1.keys(), timezone.localdate())
 
-        # 6. Destruir los datos temporales de la mochila
-        for k in ['datos_paso1', 'datos_paso2', 'datos_paso3', 'datos_paso4', 'datos_comidas', 'datos_multiples', 'datos_comentarios', 'datos_historicas', 'fecha_asistencia']:
-            if k in request.session:
-                del request.session[k]
+        # 6. Destruir los datos temporales de la mochila (solo los de este registro)
+        borrador.limpiar()
                 
         return redirect(url_quincena_de_fecha(id_proyecto, fecha_str))
 

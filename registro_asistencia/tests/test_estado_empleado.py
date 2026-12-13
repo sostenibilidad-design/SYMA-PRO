@@ -15,6 +15,7 @@ from personal.models import Empleado
 from registro_asistencia.models import MaestroAsistencia, RegistroEntradaSalida
 from registro_asistencia.servicios.disponibilidad import faltantes_sin_retiro
 from registro_asistencia.servicios.estado_empleado import recalcular_estado
+from registro_asistencia.servicios.sesion_registro import BorradorSesion
 
 from .base import BaseConBD
 
@@ -113,8 +114,7 @@ class VistasRecalculanEstadoTests(BaseEstado):
     def test_guardar_el_dia_con_retiro_en_el_paso_5(self):
         MaestroAsistencia.objects.create(proyecto=self.proyecto, fecha=DIA, estado='Borrador')
         sesion = self.client.session
-        sesion['datos_paso1'] = {'100': 'retirado'}
-        sesion['fecha_asistencia'] = DIA.isoformat()
+        BorradorSesion(sesion, self.proyecto.pk, DIA.isoformat()).guardar('paso1', {'100': 'retirado'})
         sesion.save()
         respuesta = self.client.post(f"{reverse('paso_5_vista_previa', args=[self.proyecto.pk])}?fecha={DIA}",
                                      {'final_novedad_100': 'retirado'})
