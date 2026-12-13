@@ -168,6 +168,15 @@ def extraer_valores_hora(df: pd.DataFrame) -> Dict[str, Decimal]:
     return valores
 
 
+def limpiar_cedula(valor) -> str:
+    """Cédula como texto de solo dígitos: 9001.0 → '9001', '1.036.555' → '1036555'; decimal no entero → ''."""
+    if pd.isna(valor):
+        return ''
+    if isinstance(valor, float):
+        return str(int(valor)) if valor.is_integer() else ''
+    return re.sub(r'\D', '', str(valor))
+
+
 # FUNCIÓN PRINCIPAL
 def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion") -> str:
     root_folder_id = root_folder_id or settings.DRIVE_CARGOS_FOLDER_ID
@@ -213,8 +222,8 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
         raise Exception(f"No se encontró columna de Cédula. Columnas: {list(df_emp.columns)}")
 
     # Limpieza estricta de cédulas
-    df_emp = df_emp.dropna(subset=[col_cc])
-    df_emp[col_cc] = df_emp[col_cc].astype(str).str.replace(r'[^\d]', '', regex=True)
+    df_emp = df_emp.dropna(subset=[col_cc]).copy()
+    df_emp[col_cc] = df_emp[col_cc].map(limpiar_cedula)
     df_emp = df_emp[df_emp[col_cc] != '']
     df_emp = df_emp[df_emp[col_cc].str.isnumeric()]
 

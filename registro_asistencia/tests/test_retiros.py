@@ -136,9 +136,9 @@ class SincronizacionDriveSimuladaTests(BaseConBD):
         self.beto = self.crear_empleado('200', 'Beto')
         self.registrar_dia(self.proyecto, date(2026, 10, 5), {self.beto: 'Asistencia'})
 
-    def sincronizar(self):
-        hoja = pd.DataFrame({'CC': ['100'], 'Nombre': ['Ana'], 'Cargo': ['Ayudante'], 'Salario': [1000000],
-                             'Ubicación': ['Guayabal'], 'Cuadrilla': ['1']})
+    def sincronizar(self, cedulas=('100',)):
+        hoja = pd.DataFrame({'CC': list(cedulas), 'Nombre': [f'Persona {i}' for i in range(len(cedulas))],
+                             'Cargo': 'Ayudante', 'Salario': 1000000, 'Ubicación': 'Guayabal', 'Cuadrilla': '1'})
         carpeta = tempfile.TemporaryDirectory()
         self.addCleanup(carpeta.cleanup)
         modulo = 'personal.google_drive_utils'
@@ -163,6 +163,22 @@ class SincronizacionDriveSimuladaTests(BaseConBD):
         self.assertEqual(self.beto.falta_en_cargos_desde, timezone.localdate())
         self.assertEqual(self.beto.registros_asistencia.count(), 1)              # y su asistencia también
         self.assertIn('0 inactivados por retiro', resumen)
+
+    def cedulas_nuevas(self):
+        return set(Empleado.objects.exclude(cedula='200').values_list('cedula', flat=True))
+
+    def test_cedula_leida_como_decimal_no_gana_un_cero(self):
+        """Con una celda vacía pandas lee la columna como decimal (9001.0): antes se guardaba '90010'."""
+        self.sincronizar([9001, 9002, float('nan')])
+        self.assertEqual(self.cedulas_nuevas(), {'9001', '9002'})
+
+    def test_cedula_escrita_como_texto_con_puntos_queda_solo_con_digitos(self):
+        self.sincronizar(['1.036.555.444', 'C.C. 9003'])
+        self.assertEqual(self.cedulas_nuevas(), {'1036555444', '9003'})
+
+    def test_cedula_decimal_no_entera_se_descarta(self):
+        self.sincronizar([9001.5, 9002.0])
+        self.assertEqual(self.cedulas_nuevas(), {'9002'})
 
     def test_con_retiro_queda_inactivo(self):
         self.registrar_dia(self.proyecto, RETIRO, {self.beto: 'Retiro'})
