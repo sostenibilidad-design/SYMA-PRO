@@ -300,7 +300,7 @@ def registrar_inicio_medicion(request, id_proyecto):
                     composicion_cuadrillas[c_num] = {str(e.cedula) for e in h.empleados.all()}
             
             # 3. Verificamos qué cuadrillas YA están registradas HOY en esta actividad
-            hoy = timezone.now().date()
+            hoy = timezone.localdate()
             cuadrillas_hoy_qs = MedicionCuadrilla.objects.filter(
                 proyecto=proyecto_actual, 
                 actividad=actividad, 
@@ -1012,7 +1012,7 @@ def api_demanda_empleados(request):
     proyecto = request.GET.get("proyecto")
     modo = request.GET.get("modo", "mes")  # 👈 POR DEFECTO MES
 
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     fecha_fin = request.GET.get("fecha_fin", hoy)
     fecha_inicio = request.GET.get("fecha_inicio", hoy - timedelta(days=180))
 
@@ -1038,7 +1038,7 @@ def reporte_cuadrilla (request):
     proyecto_obj = get_object_or_404(Proyecto, id_proyectos=proyecto)
     actividad_get = request.GET.get('actividad')
 
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     fecha_fin = request.GET.get('fecha_fin', hoy)
     fecha_inicio = request.GET.get('fecha_inicio', hoy - timedelta(days=30))
 

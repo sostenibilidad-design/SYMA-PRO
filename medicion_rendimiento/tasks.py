@@ -7,7 +7,7 @@ from .models import MedicionCuadrilla, ConfiguracionAlerta
 
 def alerta_recordatorio_usuario():
     close_old_connections()
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     print(f"⏰ TAREA INICIADA (Recordatorio). Fecha: {hoy}")
     pendientes = MedicionCuadrilla.objects.filter(fecha=hoy, hora_fin__isnull=True)
     
@@ -29,7 +29,7 @@ def alerta_recordatorio_usuario():
 
 def alerta_incumplimiento_control():
     close_old_connections()
-    hoy = timezone.now().date()
+    hoy = timezone.localdate()
     pendientes = MedicionCuadrilla.objects.filter(fecha=hoy, hora_fin__isnull=True)
 
     if pendientes.exists():
