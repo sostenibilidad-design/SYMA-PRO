@@ -1003,8 +1003,13 @@ def paso_5_vista_previa(request, id_proyecto):
             if request.POST.get(f'final_novedad_{emp_id}') == 'asistencia_normal':
                 faltan = [texto for campo, texto in (('entrada', 'la hora de entrada'), ('salida', 'la hora de salida'), ('actividad', 'la actividad'))
                           if not request.POST.get(f'final_{campo}_{emp_id}', '').strip()]
+                if request.POST.get(f'final_actividad_{emp_id}') == 'Otra actividad manual':
+                    faltan.append('la actividad')      # opción retirada: no tenía dónde escribirla y se guardaba vacía
                 if faltan:
                     errores.append(f"Faltan datos obligatorios de {nombre}: {', '.join(faltan)}.")
+                entrada = hora_o_none(request.POST.get(f'final_entrada_{emp_id}', '').strip())
+                if entrada is not None and entrada == hora_o_none(request.POST.get(f'final_salida_{emp_id}', '').strip()):
+                    errores.append(f"La hora de entrada y la de salida de {nombre} no pueden ser iguales.")   # D3
             comentario = request.POST.get(f'final_comentario_{emp_id}', '').strip()
             link = request.POST.get(f'final_link_{emp_id}', '').strip()
             if link:
@@ -1048,6 +1053,8 @@ def paso_5_vista_previa(request, id_proyecto):
                 h_inicio = hora_entrada if hora_entrada else None
                 h_fin = hora_salida if hora_salida else None
                 actividad_final = actividad if actividad and actividad != 'Otra actividad manual' else None
+                if novedad_codigo != 'asistencia_normal':
+                    h_inicio = h_fin = actividad_final = None      # solo la asistencia lleva horas y actividad
                 
                 # Traducimos la novedad al modelo exacto
                 novedad_db = MAPEO_DB_NOVEDADES.get(novedad_codigo, 'Asistencia')

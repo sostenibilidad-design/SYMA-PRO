@@ -80,8 +80,6 @@
                             {% for act in actividades_disponibles %}
                                 <option value="{{ act }}" {% if fila.actividad == act %}selected{% endif %}>{{ act }}</option>
                             {% endfor %}
-                            
-                            <option value="Otra actividad manual" {% if fila.actividad == 'Otra actividad manual' %}selected{% endif %}>Otra actividad manual...</option>
                         </select>
                     </td>
 

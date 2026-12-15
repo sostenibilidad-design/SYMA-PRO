@@ -39,10 +39,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!campo(fila, 'entrada').value) faltan.push('Hora de entrada');
         if (!campo(fila, 'salida').value) faltan.push('Hora de salida');
         if (!campo(fila, 'actividad').value) faltan.push('Actividad');
+        if (campo(fila, 'entrada').value && campo(fila, 'entrada').value === campo(fila, 'salida').value) {
+            faltan.push(SALIDA_IGUAL);              // D3: la salida no puede ser igual a la entrada
+        }
         return faltan;
     }
 
-    const campoDe = { 'Hora de entrada': 'entrada', 'Hora de salida': 'salida', 'Actividad': 'actividad' };
+    const SALIDA_IGUAL = 'Hora de salida distinta de la de entrada';
+    const campoDe = { 'Hora de entrada': 'entrada', 'Hora de salida': 'salida', 'Actividad': 'actividad', [SALIDA_IGUAL]: 'salida' };
 
     function marcarFaltantes(fila, faltan) {
         faltan.forEach((nombre) => {
