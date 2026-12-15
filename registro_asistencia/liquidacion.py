@@ -1,6 +1,6 @@
 """Liquidación quincenal de horas extra de un empleado.
 
-Reglas (ver horas_extra.md, decisiones D1 a D11):
+Reglas (ver horas_extra.md, decisiones D1 a D12):
     - Días hábiles: lunes a viernes sin festivos. Jornada: 8,5 h de lunes a jueves y 8 h el viernes.
     - Horas efectivas = (salida - entrada) - comida - salidas temporales. Si la salida es menor que la
         entrada, el turno pasa a la medianoche (la salida es del día siguiente).
@@ -236,6 +236,21 @@ def extras_del_dia(dia, jornadas):
     return extras, efectivos, 0
 
 
+def minutos_laborales(dia):
+    """D12: minutos diurnos (6:00-19:00) trabajados de lunes a sábado que no sean festivo, sin comida ni salidas
+    temporales. La etiqueta HEO de clasificar_intervalo es justo eso: diurno y no dominical ni festivo."""
+    if not dia.entrada or not dia.salida:
+        return 0
+    ini, fin = turno(dia)
+    minutos = clasificar_intervalo(ini, fin)[HEO]
+    for a, b in _tramos_multiples(dia, ini):
+        minutos -= clasificar_intervalo(a, b)[HEO]
+    # La comida se descuenta del tramo diurno (como en el fin de semana), si el turno empieza en un día que cuenta
+    if not (dia.fecha.weekday() == 6 or es_festivo(dia.fecha)):
+        minutos -= dia.comida_min
+    return max(0, minutos)
+
+
 # ---------- Liquidación de un empleado ----------
 def horas_de(minutos):
     """Minutos -> horas con 2 decimales."""
@@ -251,6 +266,7 @@ def liquidar(dias, fin_quincena, jornadas=None, inicio_quincena=None):
     jornadas = jornadas or JORNADAS_POR_DEFECTO
     extras = Counter()
     deuda_ausencias = faltantes = total = umbral = huecos = 0
+    laborales = 0      # D12: columna «Horas laborales totales» (no entra al cuadre)
     resumen, sanciones, deducciones = Counter(), [], Counter()
     pendientes = Counter()
     retiro = None
@@ -264,6 +280,7 @@ def liquidar(dias, fin_quincena, jornadas=None, inicio_quincena=None):
             ex, efectivos, falta = extras_del_dia(dia, jornadas)
             extras.update(ex)
             total += efectivos
+            laborales += minutos_laborales(dia)
             faltantes += falta
             umbral += jornada
         elif dia.novedad in GRUPO_B:
@@ -278,6 +295,8 @@ def liquidar(dias, fin_quincena, jornadas=None, inicio_quincena=None):
 
         for accion, tipo, minutos in dia.historicas:
             (pendientes if accion == 'Pendiente' else deducciones)[tipo] += minutos
+            if MAPA_HISTORICAS.get(tipo, HEO) == HEO:      # D12: solo las históricas diurnas ordinarias
+                laborales += minutos if accion == 'Pendiente' else -minutos
 
     # Control de cuadre: lo que supera el umbral quincenal debe ser igual a las extras menos lo que faltó y los huecos
     cuadra = (total - umbral) == (sum(extras.values()) - faltantes - huecos)
@@ -340,6 +359,7 @@ def liquidar(dias, fin_quincena, jornadas=None, inicio_quincena=None):
         'dias_desde_ingreso': dias_desde_ingreso,
         'cuadra': cuadra,
         'total': horas_de(total),
+        'horas_laborales': horas_de(laborales),     # D12: columna «Horas laborales totales»; puede ser negativa
         'umbral': horas_de(umbral),
         'horas_base': horas_de(base),
     }

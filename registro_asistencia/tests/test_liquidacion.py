@@ -475,6 +475,53 @@ class LiquidarTests(BaseLiquidacion):
         self.assertEqual(liquidar(quincena_exacta(), FIN_Q, None, INICIO_Q)['umbral'], Decimal('84.00'))
 
 
+class HorasLaboralesTests(BaseLiquidacion):
+    """D12: «Horas laborales totales» = minutos diurnos de lunes a sábado no festivos (sin comida ni salidas)
+    + históricas «Pendiente» diurnas − «Deducir» diurnas. El total interno (cuadre) no cambia."""
+
+    def laborales(self, *dias):
+        return liquidar(list(dias), FIN_Q, JORNADAS, INICIO_Q)
+
+    def assertLaborales(self, res, horas, total=None):
+        self.assertEqual(res['horas_laborales'], Decimal(horas))
+        if total is not None:
+            self.assertEqual(res['total'], Decimal(total))       # el total interno sigue igual
+
+    def test_lunes_7_a_21_suma_solo_lo_diurno(self):
+        self.assertLaborales(self.laborales(asistencia(LUN5, "07:00", "21:00")), '11.00', total='13.00')
+
+    def test_sabado_de_dia_suma_todo(self):
+        self.assertLaborales(self.laborales(asistencia(SAB10, "07:00", "12:00", comida_min=0)), '5.00', total='5.00')
+
+    def test_domingo_no_suma(self):
+        self.assertLaborales(self.laborales(asistencia(DOM11, "07:00", "15:00")), '0.00', total='7.00')
+
+    def test_sabado_noche_a_domingo_no_suma(self):
+        self.assertLaborales(self.laborales(asistencia(SAB10, "20:00", "02:00", comida_min=0)), '0.00', total='6.00')
+
+    def test_festivo_entre_semana_no_suma(self):
+        self.assertLaborales(self.laborales(asistencia(LUN12_FESTIVO, "07:00", "15:00")), '0.00', total='7.00')
+
+    def test_jornada_de_noche_solo_suma_lo_diurno_menos_la_comida(self):
+        self.assertLaborales(self.laborales(asistencia(LUN5, "14:00", "23:00")), '4.00', total='8.00')
+
+    def test_pendiente_diurna_suma(self):
+        dia = asistencia(LUN5, "14:00", "23:00", historicas=[('Pendiente', 'Extras Diurnas', 180)])
+        self.assertLaborales(self.laborales(dia), '7.00')
+
+    def test_pendiente_nocturna_no_suma(self):
+        dia = asistencia(LUN5, "14:00", "23:00", historicas=[('Pendiente', 'Extras Nocturnas', 180)])
+        self.assertLaborales(self.laborales(dia), '4.00')
+
+    def test_deducir_diurna_resta(self):
+        dia = asistencia(LUN5, "14:00", "23:00", historicas=[('Deducir', 'Extras Diurnas', 120)])
+        self.assertLaborales(self.laborales(dia), '2.00')
+
+    def test_puede_quedar_negativo(self):
+        dia = asistencia(LUN5, "14:00", "23:00", historicas=[('Deducir', 'Extras Diurnas', 360)])
+        self.assertLaborales(self.laborales(dia), '-2.00')
+
+
 # ---------------------------------------------------------------------------
 # 7. Redondeo
 # ---------------------------------------------------------------------------

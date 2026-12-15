@@ -21,6 +21,7 @@
 | D9 | **Sanción:** el día no se paga y **no se puede compensar** con ninguna extra (ni siquiera HEO). No entra a la deuda ni al umbral; sale como novedad de deducción "día no pagado". | Días de sanción excluidos del umbral y de la nivelación. |
 | D10 | **Saldo histórico:** máximo **4 bloques por empleado**, uno por cada tipo de hora (no se repite el tipo): ordinarias diurnas, nocturnas ordinarias, dominicales/festivas diurnas, dominicales/festivas nocturnas. Aplica igual en "Horas pendientes" y "Horas a deducir" (mockup: "2 de 4 permitidos"). *(Validado con nómina el 10/12/2026: el límite es por quincena.)* | Validación: `unique(empleado, quincena, sentido, tipo)` y máx. 4 filas. El selector oculta los tipos ya usados. |
 | D11 | La jornada **no** la cambia un usuario del sistema: la ajusta el programador, y se procura hacerlo al inicio de una quincena. | Sin historial de vigencias. `JornadaDia` queda en BD, editable solo desde el admin de Django. La alerta por correo del documento se mantiene. |
+| D12 | La columna **«Horas laborales totales»** del informe y del Excel = minutos **diurnos (6:00–19:00) trabajados de lunes a sábado que no sean festivo** (jornada + HEO, sin comida ni salidas temporales) **+** históricas «Pendiente» de extras diurnas **−** históricas «Deducir» de extras diurnas. **No** suma nocturnas (aunque sean de jornada), dominicales/festivas (por el día calendario en que se trabajan, D6) ni históricas de otros tipos. Puede dar negativo y se muestra negativo. Ejemplos: lunes 7:00–21:00 = 11; sábado 7:00–12:00 = 5; domingo 7:00–15:00 = 0; sábado 20:00 → domingo 02:00 = 0; lunes 14:00–23:00 con 1 h de comida = 4 (+3 con 3 h «Pendiente» diurnas; −2 con 6 h «Deducir» diurnas). *(15/12/2026, solicitada por Anyi Vasquez; pendiente de validar con nómina.)* | Campo nuevo `horas_laborales` en `liquidar()`, solo para esa columna y su total. El total interno y la fórmula de `cuadra` no cambian. La comida se resta del tramo diurno porque la liquidación solo conoce sus minutos (P25). |
 
 ---
 
@@ -342,7 +343,7 @@ function generar_informe(request, proyecto_id: int, q: Quincena) -> Response:
 5. Deuda: el martes AU = **8,5 h**.
 6. Nivelación: 10 ≥ 8,5 → Escenario A. HEO a pagar = **1,5 h**, deuda = 0.
 
-**Mismo empleado, pero sus extras son de domingo (D4):** falta el martes, cumple exacto los otros 9 días hábiles (7 × 8,5 + 2 × 8 = 75,5 h) y trabaja 8 h un domingo. Total 83,5 h.
+**Mismo empleado, pero sus extras son de domingo (D4):** falta el martes, cumple exacto los otros 9 días hábiles (7 × 8,5 + 2 × 8 = 75,5 h) y trabaja 8 h un domingo. Total interno 83,5 h (el del cuadre). En la columna «Horas laborales totales» del informe salen **75,5 h**: las 8 h del domingo no se suman (D12).
 - Excedente: 83,5 − 75,5 = **8 h dominicales diurnas** → se pagan.
 - Deuda: **8,5 h**. HEO disponibles = 0, porque las dominicales no pagan deuda → Escenario B → **se deducen 8,5 h**.
 - Informe: 8 h dominicales a pagar y 8,5 h a deducir.

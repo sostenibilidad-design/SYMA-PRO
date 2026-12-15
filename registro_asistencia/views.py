@@ -1571,7 +1571,7 @@ def filas_del_informe(proyecto, inicio, fin):
         res = liquidar(dias, fin, jornadas, inicio)
         filas.append({
             'empleado': empleado,
-            'horas_totales': res['total'],
+            'horas_totales': res['horas_laborales'],     # D12
             'heo': res['extras'][HEO],
             'nocturna': res['extras'][NOCTURNA],
             'dom_diurna': res['extras'][DOM_DIURNA],
