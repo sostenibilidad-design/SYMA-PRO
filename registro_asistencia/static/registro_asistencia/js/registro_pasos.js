@@ -31,6 +31,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const multiplesTag = document.getElementById('con-multiples');
     const empleadosConMultiples = multiplesTag ? JSON.parse(multiplesTag.textContent) : [];
 
+    // Paso 3: horas de entrada del paso 2, para no asignar una salida igual (D3)
+    const entradasTag = document.getElementById('entradas-paso2');
+    const entradas = entradasTag ? JSON.parse(entradasTag.textContent) : {};
+    function aMinutos(texto) {          // '06:30 A.M' / '6:30 PM' -> minutos del día
+        const m = String(texto).toUpperCase().replace(/\./g, '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+        return m ? (parseInt(m[1]) % 12 + (m[3] === 'PM' ? 12 : 0)) * 60 + parseInt(m[2]) : null;
+    }
+    const salidaIgual = (idEmp, hora) => esPaso3 && entradas[idEmp] !== undefined
+        && aMinutos(hora) !== null && aMinutos(hora) === aMinutos(entradas[idEmp]);
+    // Si el servidor rechazó el envío (respaldo del JS), se muestra el mismo aviso
+    document.querySelectorAll('.js-salida-igual').forEach(m => Avisos.salidaIgualAEntrada(m.dataset.nombres.split(', ')));
+
     function restaurarAsignaciones(agregarChip) {
         Object.entries(asignacionesPrevias).forEach(([idEmp, valor]) => {
             const check = document.querySelector(`.check-empleado[value="${idEmp}"]`);
@@ -180,6 +192,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (btnGuardarModal) {
         btnGuardarModal.addEventListener('click', async function() {
             const controles = modalContenido.querySelectorAll('.select-modal-edit, .input-modal-edit');
+
+            if (esPaso3) {
+                const iguales = Array.from(controles).filter(c => salidaIgual(c.getAttribute('data-id'), c.value))
+                    .map(c => c.closest('.modal-fila-emp').querySelector('.modal-nombre-emp').textContent);
+                if (iguales.length) return Avisos.salidaIgualAEntrada(iguales);
+            }
 
             // Cambiar la hora de entrada o de salida de alguien con entradas y salidas múltiples las elimina: se avisa antes
             if (esPaso2 || esPaso3) {
@@ -362,6 +380,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const seleccionados = document.querySelectorAll('.check-empleado:checked');
             if (seleccionados.length === 0) return alert('⚠️ Selecciona un empleado de la lista primero.');
 
+            const iguales = Array.from(seleccionados).filter(check => salidaIgual(check.value, horaTexto));
+            if (iguales.length) return Avisos.salidaIgualAEntrada(
+                iguales.map(check => check.closest('.empleado-fila').querySelector('.nombre-empleado-texto').textContent));
+
             const afectados = Array.from(seleccionados).filter(check =>
                 empleadosConMultiples.includes(check.value)
                 && asignacionesPrevias[check.value] && asignacionesPrevias[check.value] !== horaTexto);
@@ -373,7 +395,8 @@ document.addEventListener('DOMContentLoaded', function() {
             actualizarContadoresIzquierda(); validarAvance();
         }
 
-        restaurarAsignaciones(agregarChipHora);
+        // Al volver con «Atrás»: una salida que ahora coincide con la entrada no se restaura (hay que asignar otra)
+        restaurarAsignaciones((check, hora) => { if (!salidaIgual(check.value, hora)) agregarChipHora(check, hora); });
         validarAvance();
 
         // 3. Activar botones

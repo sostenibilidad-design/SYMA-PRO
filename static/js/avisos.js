@@ -2,6 +2,7 @@
 //   Avisos.confirmarEliminarMultiples(nombres) -> Promise<boolean>   «Advertencia de modificación»
 //   Avisos.informacionIncompleta(items)        -> Promise            «Información incompleta», items = [{nombre, faltan: []}]
 //   Avisos.faltantesEnCargos(items)            -> Promise            faltan en «Cargos» sin retiro, items = [{nombre, cedula, desde?}]
+//   Avisos.salidaIgualAEntrada(nombres)        -> Promise            «Hora de salida no válida» (D3)
 (function () {
     const SVG = 'http://www.w3.org/2000/svg';
 
@@ -111,6 +112,15 @@
                 parrafos: [intro, [{ negrita: 'Para continuar, por favor completa lo siguiente:' }]],
                 lista: uno ? items[0].faltan : items.map((i) => `${i.nombre}: ${i.faltan.join(', ')}`),
                 principal: 'Completar datos',
+            });
+        },
+
+        salidaIgualAEntrada(nombres) {
+            return mostrar({
+                titulo: 'Hora de salida no válida',
+                parrafos: [['La hora de salida no puede ser igual a la de entrada: ', { negrita: nombres.join(', ') }, '.'],
+                            'Asigna una hora de salida distinta.'],
+                principal: 'Entendido',
             });
         },
 

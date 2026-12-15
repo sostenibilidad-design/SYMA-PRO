@@ -1,5 +1,7 @@
-"""Ítem 4 · Validaciones del paso 5 (vista previa) al guardar el día."""
+"""Ítem 4 · Validaciones de los pasos 3 y 5 del registro (D3, novedad sin horas, actividad manual)."""
 from datetime import date, time
+
+from django.contrib.messages import get_messages
 
 from registro_asistencia.models import MaestroAsistencia, RegistroEntradaSalida
 
@@ -51,3 +53,20 @@ class Paso5Tests(BaseSesion):
     def test_otra_actividad_manual_no_se_guarda(self):
         respuesta = self.guardar(actividad='Otra actividad manual')
         self.assertNoSeGuardo(respuesta, "Faltan datos obligatorios de Ana: la actividad.")
+
+
+class Paso3SalidaIgualTests(BaseSesion):
+    """P13 (ítem 4): el paso 3 no acepta una hora de salida igual a la de entrada (D3)."""
+
+    def test_un_empleado_con_salida_igual_rechaza_todo_el_envio(self):
+        self.crear_empleado('200', 'Beto', ubicacion='Guayabal')
+        self.abrir(self.guayabal, DIA)
+        self.paso1(self.guayabal, DIA, {'100': 'asistencia_normal', '200': 'asistencia_normal'})
+        self.paso2(self.guayabal, DIA, {'100': '07:00 AM', '200': '07:00 AM'})
+
+        respuesta = self.paso3(self.guayabal, DIA, {'100': '04:30 PM', '200': '07:00 A.M'})   # Ana válida, Beto igual
+
+        self.assertRedirects(respuesta, self.url('paso_3_hora_salida', self.guayabal, DIA), fetch_redirect_response=False)
+        self.assertEqual(self.borrador(self.guayabal, DIA).obtener('paso3'), {})            # no se guarda ninguno
+        mensajes = [(m.message, m.extra_tags) for m in get_messages(respuesta.wsgi_request)]
+        self.assertEqual(mensajes, [('Beto', 'salida-igual')])

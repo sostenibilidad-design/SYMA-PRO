@@ -11,6 +11,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from django.shortcuts import render, get_object_or_404, redirect
 from django.db.models import Q
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
 from django.http import JsonResponse, HttpResponse, Http404
 from datetime import date, datetime, timedelta
 from django.utils import timezone
@@ -529,14 +530,24 @@ def paso_3_hora_salida(request, id_proyecto):
     # 2. PROCESAR EL FORMULARIO CUANDO LE DAN A "SIGUIENTE"
     if request.method == 'POST':
         datos_paso3 = {}
+        iguales = []        # D3: la salida no puede ser igual a la entrada
         
         # Iteramos sobre los que traen hora de inicio
         for emp_id in datos_paso2.keys():
             # Buscamos la hora de salida que el JavaScript escondió
             hora_salida = request.POST.get(f'hora_salida_{emp_id}')
             if hora_salida and convertir_a_24h(hora_salida):
+                entrada = datos_paso2.get(emp_id)
+                if entrada and convertir_a_24h(entrada) == convertir_a_24h(hora_salida):
+                    iguales.append(emp_id)
                 datos_paso3[emp_id] = hora_salida
                 
+        if iguales:
+            # No se guarda nada de este envío: se vuelve al paso 3 con el aviso
+            nombres = Empleado.objects.filter(pk__in=iguales).order_by('nombre_completo').values_list('nombre_completo', flat=True)
+            messages.error(request, ', '.join(nombres), extra_tags='salida-igual')
+            return redirect(f"{reverse('paso_3_hora_salida', args=[id_proyecto])}?fecha={fecha_str}")
+
         # Guardamos en la mochila
         descartar_multiples_si_cambia(borrador, 'paso3', datos_paso3)
         borrador.guardar('paso3', datos_paso3)
@@ -562,6 +573,7 @@ def paso_3_hora_salida(request, id_proyecto):
         'titulo_caja_derecha': 'Asignar hora de salida (masivo)',
         'url_siguiente': 'paso_4_actividades',
         'asignaciones_previas': borrador.obtener('paso3'),
+        'entradas': datos_paso2,            # para que el JS no deje asignar una salida igual a la entrada
         'con_multiples': empleados_con_multiples(borrador),
         'url_atras': f"{reverse('paso_2_hora_inicio', args=[id_proyecto])}?fecha={fecha_str}",
     }

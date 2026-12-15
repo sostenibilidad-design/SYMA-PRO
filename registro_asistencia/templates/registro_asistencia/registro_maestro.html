@@ -250,6 +250,8 @@
 
     {% if con_multiples %}{{ con_multiples|json_script:"con-multiples" }}{% endif %}
     {% if asignaciones_previas %}{{ asignaciones_previas|json_script:"asignaciones-previas" }}{% endif %}
+    {% if entradas %}{{ entradas|json_script:"entradas-paso2" }}{% endif %}
+    {% for mensaje in messages %}{% if 'salida-igual' in mensaje.tags %}<span class="js-salida-igual" data-nombres="{{ mensaje }}" hidden></span>{% endif %}{% endfor %}
     {% include 'registro_asistencia/modal_revision_edicion.html' %}
 {% endblock %}
 
