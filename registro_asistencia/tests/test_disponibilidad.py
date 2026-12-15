@@ -94,8 +94,10 @@ class Paso1NovedadesTests(BaseConBD):
         self.assertEqual(respuesta.status_code, 200)
         return [e.cedula for e in respuesta.context['empleados']]
 
-    def test_el_dia_del_retiro_aparece_para_registrar_la_novedad(self):
-        self.assertEqual(self.cedulas_en_pantalla(RETIRO), ['100', '200'])
+    def test_el_dia_del_retiro_en_otro_proyecto_no_aparece(self):
+        """Ítem 5: el retiro quedó guardado ese día en «Otro», así que ese día ya está ocupado (el mismo día del
+        retiro sí aparece si nadie lo ha registrado: lo cubre test_antes_y_el_mismo_dia_del_retiro_aparece)."""
+        self.assertEqual(self.cedulas_en_pantalla(RETIRO), ['100'])
 
     def test_despues_del_retiro_no_aparece(self):
         self.assertEqual(self.cedulas_en_pantalla(RETIRO + timedelta(days=1)), ['100'])

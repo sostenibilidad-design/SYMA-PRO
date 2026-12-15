@@ -45,3 +45,20 @@ def con_fecha_de_retiro(empleados):
     """Anota `fecha_retiro_vigente`: la fecha de su último retiro vigente, o None si no tiene."""
     ultimo = _retiro_vigente().order_by('-maestro__fecha').values('maestro__fecha')[:1]
     return empleados.annotate(fecha_retiro_vigente=Subquery(ultimo))
+
+
+def registrados_en_otro_proyecto(fecha, proyecto, cedulas=None, bloquear=False):
+    """{cédula: nombre del proyecto} de quienes ya tienen un registro guardado ese día en OTRO proyecto (ítem 5).
+
+    Cualquier novedad ocupa el día, no solo la asistencia. Con `bloquear` (dentro de una transacción) se bloquean primero
+    las filas de esos empleados y se lee con bloqueo: dos guardados a la vez de la misma persona quedan en fila y el
+    segundo ve lo que guardó el primero.
+    """
+    assert not bloquear or cedulas is not None, "bloquear requiere cedulas"
+    registros =RegistroEntradaSalida.objects.filter(maestro__fecha=fecha).exclude(maestro__proyecto=proyecto)
+    if cedulas is not None:
+        registros = registros.filter(empleado_id__in=cedulas)
+    if bloquear:
+        list(Empleado.objects.select_for_update().filter(pk__in=cedulas).order_by('pk'))
+        registros = registros.select_for_update(of=('self',))
+    return dict(registros.values_list('empleado_id', 'maestro__proyecto__nombre'))

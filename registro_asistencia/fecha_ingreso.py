@@ -13,6 +13,7 @@ from personal.models import Empleado
 from .festivos import FestivosNoDisponibles
 from .liquidacion import ASISTENCIA, DESCANSO, RETIRO, dias_habiles, es_habil, minutos_efectivos
 from .models import MaestroAsistencia, RegistroEntradaSalida
+from .servicios.disponibilidad import registrados_en_otro_proyecto
 from .servicios.estado_empleado import recalcular_estado
 from .views import (
     TIPOS_COMIDA, aplicar_actualizacion, cedulas_con_historial, contexto_campos_registro, datos_quincena,
@@ -364,6 +365,9 @@ def fecha_ingreso_agregar(request, id_proyecto, anio, mes, quincena, cedula):
             errs = [MENSAJE_ACTIVIDAD if e.startswith('Al pasar a Asistencia') else e for e in errs]
             if datos['novedad'] == RETIRO:
                 errs.append('No se puede registrar un retiro antes de la fecha de ingreso.')
+            otro = registrados_en_otro_proyecto(fecha, proyecto, [empleado.pk], bloquear=True).get(empleado.pk)
+            if otro:
+                errs.append(f'Ya está registrado ese día en {otro}.')      # ítem 5: un solo proyecto por día
             if errs and paso_con_error is None:
                 paso_con_error = indice
             errores += [f"{texto_dia(fecha)}: {e}" for e in errs]

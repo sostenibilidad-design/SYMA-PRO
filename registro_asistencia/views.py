@@ -26,7 +26,7 @@ from django.utils.text import get_valid_filename
 
 from .models import MaestroAsistencia,RegistroEntradaSalida,RegistroComida,EntradaSalidaMultiple,HoraHistorica,Festivo
 from .festivos import FestivosNoDisponibles
-from .servicios.disponibilidad import empleados_disponibles_en, faltantes_sin_retiro
+from .servicios.disponibilidad import empleados_disponibles_en, faltantes_sin_retiro, registrados_en_otro_proyecto
 from .servicios.estado_empleado import recalcular_estado
 from .servicios.sesion_registro import BorradorSesion, purgar_sesion
 from .liquidacion import (
@@ -356,12 +356,13 @@ def url_quincena_de_fecha(id_proyecto, fecha_str):
 
 
 def empleados_seleccionables(proyecto, fecha):
-    """Empleados que se pueden registrar en el proyecto ese día: cargos de obra y sin retiro vigente anterior."""
+    """Empleados que se pueden registrar en el proyecto ese día: cargos de obra, sin retiro vigente anterior y sin
+    registro ese día en otro proyecto (ítem 5)."""
     return empleados_disponibles_en(fecha, Empleado.objects.filter(
         Q(cargo__icontains='ayudante') | Q(cargo__icontains='oficial') |
         Q(cargo__icontains='maestro') | Q(cargo__icontains='almacenista'),
         ubicacion=proyecto,
-    )).order_by('nombre_completo')
+    )).exclude(pk__in=list(registrados_en_otro_proyecto(fecha, proyecto))).order_by('nombre_completo')
 
 
 @permiso_registro('registrar')
@@ -419,12 +420,17 @@ def paso_1_novedades(request, id_proyecto):
 
     # Retirado: no aparece desde el día siguiente a la fecha de su novedad «Retiro» (salvo reactivación)
     cargos_permitidos = empleados_seleccionables(proyecto_actual, fecha_str)
+    # Ítem 5: quien es de este proyecto pero ya quedó registrado ese día en otro no aparece; se avisa quién es
+    otros = registrados_en_otro_proyecto(fecha_str, proyecto_actual)
+    ya_registrados = [f"{e.nombre_completo} ({otros[e.pk]})" for e in Empleado.objects.filter(
+        pk__in=list(otros), ubicacion=proyecto_actual).order_by('nombre_completo')]
 
     context = {
         'proyecto_actual': proyecto_actual,
         'maestro': maestro_actual,
         'fecha_seleccionada': fecha_str,
         'empleados': cargos_permitidos,
+        'ya_registrados': ya_registrados,
         'paso_actual': 1,
         'total_pasos': 5,
         'titulo_paso': 'Asignar una novedad a cada empleado',
@@ -1000,6 +1006,11 @@ def paso_5_vista_previa(request, id_proyecto):
         ids_enviados = [clave.split('_')[-1] for clave in request.POST
                         if clave.startswith('final_novedad_') and clave.split('_')[-1] in datos_paso1]
         nombres = {str(e.pk): e.nombre_completo for e in Empleado.objects.filter(pk__in=ids_enviados)}
+        # Ítem 5: nadie queda en dos proyectos el mismo día. Se bloquea primero el día (el mismo orden que «Editar fecha
+        # de ingreso») y luego a los empleados: dos guardados a la vez de la misma persona quedan en fila
+        list(MaestroAsistencia.objects.select_for_update().filter(proyecto=proyecto_actual, fecha=fecha_str))
+        for emp_id, otro in registrados_en_otro_proyecto(fecha_str, proyecto_actual, ids_enviados, bloquear=True).items():
+            errores.append(f"{nombres.get(emp_id, emp_id)} ya está registrado el {date.fromisoformat(fecha_str):%d/%m/%Y} en {otro}.")
         for emp_id in ids_enviados:
             nombre = nombres.get(emp_id, emp_id)
             if request.POST.get(f'final_novedad_{emp_id}') not in MAPEO_DB_NOVEDADES:

@@ -7,6 +7,7 @@
 
 {% block contenido_derecho %}
     <p class="rp-subtitle">Todos los trabajadores deberán tener una novedad asignada</p>
+    {% if ya_registrados %}<p class="rp-subtitle">Ya registrados este día en otro proyecto: {{ ya_registrados|join:", " }}</p>{% endif %}
     
     <!-- Cuadrícula de Novedades (Usa la clase rp-novedades-grid definida en el CSS) -->
     <div class="rp-novedades-grid">
