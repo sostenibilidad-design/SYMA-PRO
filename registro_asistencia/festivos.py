@@ -39,11 +39,12 @@ def _descargar(anio):
 
 
 def sincronizar_festivos(anio):
-    """Descarga los festivos del año y reemplaza la copia guardada. Devuelve cuántos guardó."""
+    """Descarga los festivos del año y reemplaza los que vienen de la API; conserva los ajustes hechos a mano. Devuelve cuántos descargó."""
     festivos = _descargar(anio)
     with transaction.atomic():
-        Festivo.objects.filter(fecha__year=anio).delete()
-        Festivo.objects.bulk_create([Festivo(fecha=f, nombre=nombre) for f, nombre in festivos])
+        Festivo.objects.filter(fecha__year=anio, ajuste='').delete()          # los ajustes a mano se conservan
+        ajustadas = set(Festivo.objects.filter(fecha__year=anio).values_list('fecha', flat=True))
+        Festivo.objects.bulk_create([Festivo(fecha=f, nombre=nombre) for f, nombre in festivos if f not in ajustadas])
         AnioFestivos.objects.update_or_create(anio=anio, defaults={'actualizado_en': timezone.now()})
     _memoria.pop(anio, None)
     return len(festivos)
@@ -66,7 +67,8 @@ def festivos_colombia(anio):
             if copia is None:
                 raise              # sin copia no hay con qué responder; con copia vieja se sigue usando
 
-    fechas = frozenset(Festivo.objects.filter(fecha__year=anio).values_list('fecha', flat=True))
+    fechas = frozenset(Festivo.objects.filter(fecha__year=anio).exclude(ajuste=Festivo.QUITADO)
+                       .values_list('fecha', flat=True))
     _memoria[anio] = (ahora, fechas)
     return fechas
 

@@ -1,4 +1,5 @@
 from django.contrib import admin
+from . import festivos
 from .models import RegistroEntradaSalida, MaestroAsistencia, Festivo, AnioFestivos
 
 
@@ -31,5 +32,25 @@ class RegistroEntradaSalidaAdmin(SoloLecturaAdmin):
     list_select_related = ('empleado', 'maestro__proyecto')
 
 
-admin.site.register(Festivo)
+@admin.register(Festivo)
+class FestivoAdmin(admin.ModelAdmin):
+    list_display = ('fecha', 'nombre', 'ajuste')
+    list_filter = ('ajuste',)
+    date_hierarchy = 'fecha'
+
+    def save_model(self, request, obj, form, change):
+        if not change and not obj.ajuste:
+            obj.ajuste = Festivo.AGREGADO      # lo creado aquí es a mano: la próxima descarga no lo borra
+        super().save_model(request, obj, form, change)
+        festivos._memoria.clear()              # que el cambio cuente ya, sin esperar la hora de memoria
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        festivos._memoria.clear()
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        festivos._memoria.clear()
+
+
 admin.site.register(AnioFestivos)

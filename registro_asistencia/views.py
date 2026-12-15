@@ -102,7 +102,7 @@ def festivos_para_calendario():
     anio = date.today().year
     return [
         f.isoformat() for f in Festivo.objects.filter(fecha__year__range=(anio - 1, anio + 1))
-        .order_by('fecha').values_list('fecha', flat=True)
+        .exclude(ajuste=Festivo.QUITADO).order_by('fecha').values_list('fecha', flat=True)
     ]
 
 

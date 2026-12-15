@@ -104,16 +104,24 @@ class HoraHistorica(models.Model):
         db_table = 'asistencia_horas_historicas'
 
 class Festivo(models.Model):
-    """Festivo de Colombia descargado de la API (copia guardada para no consultarla en cada informe)."""
+    """Festivo de Colombia: copia de la API más los ajustes hechos a mano en el admin."""
+    AGREGADO, QUITADO = 'agregado', 'quitado'
+    AJUSTES = [('', 'De la API'), (AGREGADO, 'Agregado a mano'), (QUITADO, 'Quitado a mano (no es festivo)')]
+
     fecha = models.DateField(unique=True)
     nombre = models.CharField(max_length=150, blank=True)
+    ajuste = models.CharField(
+        max_length=10, choices=AJUSTES, blank=True, default='',
+        help_text='Los ajustes a mano no se pierden al volver a descargar de la API. '
+                  'Para que una fecha de la API no cuente como festivo, márcala «Quitado» en vez de borrarla.')
 
     class Meta:
         db_table = 'asistencia_festivo'
         ordering = ['fecha']
 
     def __str__(self):
-        return f"{self.fecha:%d/%m/%Y} {self.nombre}"
+        extra = f" ({self.get_ajuste_display()})" if self.ajuste else ""
+        return f"{self.fecha:%d/%m/%Y} {self.nombre}{extra}"
 
 
 class AnioFestivos(models.Model):
