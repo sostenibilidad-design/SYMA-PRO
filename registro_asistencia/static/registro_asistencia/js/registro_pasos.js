@@ -10,8 +10,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // =========================================================
     const buscadorInput = document.getElementById('buscador-empleados');
     const checkSeleccionarTodos = document.getElementById('check-seleccionar-todos');
-    const filasEmpleados = document.querySelectorAll('.empleado-fila');
-    const checksEmpleados = document.querySelectorAll('.check-empleado');
+    // Filas y chips se consultan en el momento (delegación): así funcionan también los que se agregan después de cargar
+    const filasEmpleados = () => document.querySelectorAll('.empleado-fila');
+    const contenedorLista = document.getElementById('contenedor-lista-empleados');
     const contadorCaja = document.getElementById('contador-seleccionados-box');
     const contadorFooter = document.getElementById('contador-asignados');
     const listaConfirmados = document.querySelector('.rp-confirmed-list');
@@ -54,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (buscadorInput) {
         buscadorInput.addEventListener('keyup', function() {
             const textoBusqueda = this.value.toLowerCase();
-            filasEmpleados.forEach(fila => {
+            filasEmpleados().forEach(fila => {
                 if (fila.classList.contains('ya-asignado')) return;
                 const nombreEmpleado = fila.querySelector('.nombre-empleado-texto').textContent.toLowerCase();
                 fila.style.display = nombreEmpleado.includes(textoBusqueda) ? 'flex' : 'none';
@@ -66,7 +67,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (checkSeleccionarTodos) {
         checkSeleccionarTodos.addEventListener('change', function() {
             const estaMarcado = this.checked;
-            filasEmpleados.forEach(fila => {
+            filasEmpleados().forEach(fila => {
                 if (fila.style.display !== 'none') {
                     const checkbox = fila.querySelector('.check-empleado');
                     if (checkbox) checkbox.checked = estaMarcado;
@@ -76,9 +77,26 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    checksEmpleados.forEach(check => {
-        check.addEventListener('change', actualizarContadoresIzquierda);
-    });
+    if (contenedorLista) {
+        contenedorLista.addEventListener('change', e => {
+            if (e.target.classList.contains('check-empleado')) actualizarContadoresIzquierda();
+        });
+    }
+
+    // «×» de los chips de los pasos 1 a 3 (en las herramientas opcionales cada chip trae su propio evento)
+    if ((esPaso1 || esPaso2 || esPaso3) && listaConfirmados) {
+        listaConfirmados.addEventListener('click', e => {
+            const quitar = e.target.closest('.btn-quitar-chip');
+            if (!quitar) return;
+            const chip = quitar.closest('.chip-confirmado');
+            const idEmp = chip.querySelector('input[name="empleados_confirmados[]"]').value;
+            const check = document.querySelector(`.check-empleado[value="${idEmp}"]`);
+            const fila = check ? check.closest('.empleado-fila') : null;
+            chip.remove();
+            if (fila) { fila.classList.remove('ya-asignado'); fila.style.display = 'flex'; }
+            actualizarContadoresIzquierda(); validarAvance();
+        });
+    }
 
     function actualizarContadoresIzquierda() {
         const total = document.querySelectorAll('.check-empleado:checked').length;
@@ -251,9 +269,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 <input type="hidden" name="empleados_confirmados[]" value="${check.value}">
                 <input type="hidden" name="novedad_${check.value}" value="${codigoNovedad}">
             `;
-            chip.querySelector('.btn-quitar-chip').addEventListener('click', function() {
-                chip.remove(); fila.classList.remove('ya-asignado'); fila.style.display = 'flex'; actualizarContadoresIzquierda(); validarAvance();
-            });
             listaConfirmados.appendChild(chip);
             fila.classList.add('ya-asignado'); fila.style.display = 'none'; check.checked = false;
         }
@@ -369,9 +384,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 <input type="hidden" name="hora_${inputNameSufijo}_${check.value}" value="${escaparHTML(horaTexto)}">
             `;
 
-            chip.querySelector('.btn-quitar-chip').addEventListener('click', function() {
-                chip.remove(); fila.classList.remove('ya-asignado'); fila.style.display = 'flex'; actualizarContadoresIzquierda(); validarAvance();
-            });
             listaConfirmados.appendChild(chip);
             fila.classList.add('ya-asignado'); fila.style.display = 'none'; check.checked = false;
         }
