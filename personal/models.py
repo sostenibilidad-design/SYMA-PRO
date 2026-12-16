@@ -26,12 +26,15 @@ class Empleado(models.Model):
 
 
 class SincronizacionDrive(models.Model):
-    """Estado de la sincronización Drive → MySQL (una sola fila, pk=1). La usa personal/sincronizacion.py."""
+    """Estado de la sincronización Drive → MySQL, una fila por quincena (su archivo). La usa personal/sincronizacion.py."""
+    quincena = models.CharField(max_length=10, unique=True, help_text="Quincena del archivo, p. ej. «2026-12-2Q».")
     version = models.PositiveIntegerField(default=0, help_text="Sube cada vez que una sincronización trae cambios de Drive.")
     ultimo_intento = models.DateTimeField(null=True, blank=True, help_text="Última vez que se consultó Drive.")
     ultima_revision_drive = models.CharField(
         max_length=200, blank=True, default='', help_text="«id:modifiedTime» del archivo de la quincena ya sincronizado.")
     ultimo_error = models.TextField(blank=True, default='', help_text="Error del último intento (vacío si salió bien).")
+    ultima_exitosa = models.DateTimeField(
+        null=True, blank=True, help_text="Última vez que se pudo leer Drive (con o sin cambios); no cambia si Drive falla.")
 
     class Meta:
         db_table = 'sincronizacion_drive'
@@ -39,4 +42,4 @@ class SincronizacionDrive(models.Model):
         verbose_name_plural = 'Sincronización con Drive'
 
     def __str__(self):
-        return f"Versión {self.version}"
+        return f"{self.quincena} · versión {self.version}"

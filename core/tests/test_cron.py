@@ -1,5 +1,6 @@
 """Ítem 7: endpoint de tareas programadas (Cloud Scheduler) y candado con GET_LOCK de MySQL."""
 import os
+import time
 from unittest.mock import patch
 
 from django.db import connection, connections
@@ -106,6 +107,19 @@ class CandadoMysqlTests(TestCase):
         finally:
             with self.otra.cursor() as cursor:
                 cursor.execute('SELECT RELEASE_LOCK(%s)', [self.NOMBRE])
+
+    def test_con_espera_aguarda_antes_de_rendirse(self):
+        with self.otra.cursor() as cursor:
+            cursor.execute('SELECT GET_LOCK(%s, 0)', [self.NOMBRE])
+        inicio = time.monotonic()
+        try:
+            with self.assertRaises(CandadoOcupado):
+                with candado_mysql(self.NOMBRE, espera=1):
+                    pass
+        finally:
+            with self.otra.cursor() as cursor:
+                cursor.execute('SELECT RELEASE_LOCK(%s)', [self.NOMBRE])
+        self.assertGreaterEqual(time.monotonic() - inicio, 0.9)
 
     def test_se_libera_aunque_haya_error(self):
         with self.assertRaises(RuntimeError):

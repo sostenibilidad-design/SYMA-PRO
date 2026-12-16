@@ -181,18 +181,19 @@ def limpiar_cedula(valor) -> str:
 
 
 # FUNCIÓN PRINCIPAL
-def ubicar_archivo_quincena(root_folder_id: Optional[str] = None):
-    """(service, file_meta) del archivo de la quincena actual; file_meta trae modifiedTime para saber si cambió."""
+def ubicar_archivo_quincena(root_folder_id: Optional[str] = None, fecha=None):
+    """(service, file_meta) del archivo de la quincena de `fecha` (por defecto hoy en Bogotá); file_meta trae
+    modifiedTime para saber si cambió."""
     root_folder_id = root_folder_id or settings.DRIVE_CARGOS_FOLDER_ID
 
     service = get_drive_service()
-    today = datetime.today()
+    fecha = fecha or timezone.localdate()
 
-    year = today.year
-    month = today.month
-    quincena = determine_quincena(today)
+    year = fecha.year
+    month = fecha.month
+    quincena = determine_quincena(fecha)
 
-    logger.info("Fecha actual: %s", today.date())
+    logger.info("Fecha del archivo: %s", fecha)
     logger.info("Año: %s | Mes: %s | Quincena: %s", year, SPANISH_MONTHS[month], quincena)
 
     year_folder = find_year_folder(service, root_folder_id, year)
@@ -210,8 +211,11 @@ def ubicar_archivo_quincena(root_folder_id: Optional[str] = None):
     return service, file_meta
 
 
-def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion", archivo=None) -> str:
-    # `archivo`: (service, file_meta) ya ubicado por sincronizar_si_toca, para no volver a listar las carpetas
+def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion", archivo=None,
+                              solo_crear=False) -> str:
+    # `archivo`: (service, file_meta) ya ubicado por sincronizar_si_toca, para no volver a listar las carpetas.
+    # `solo_crear` (archivo de una quincena que no es la actual): solo se crean las cédulas que no existen; no se
+    # actualizan datos, no se concilia con «Cargos» y no se tocan las actividades
     service, file_meta = archivo or ubicar_archivo_quincena(root_folder_id)
 
     # Un archivo por ejecución: dos sincronizaciones a la vez (botón, cron, otra persona) no se pisan
@@ -275,7 +279,7 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
                     )
                     nuevos_count += 1
                     logger.info("[NUEVO] Empleado nuevo creado")
-                else:
+                elif not solo_crear:
                     # 🟨 CASO 2: Ya existe, verificamos si cambió ALGUN dato en el Excel
                     hubo_cambio = (
                         empleado_db.nombre_completo != valor_nombre or
@@ -299,14 +303,16 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
 
             # CASO 3: quienes ya no aparecen en «Cargos» NUNCA se borran (su asistencia es historial):
             # con Retiro registrado quedan inactivos; sin Retiro siguen activos y salen en el aviso de Personal.
-            conciliacion = conciliar_con_cargos(cedulas_excel, timezone.localdate())
+            conciliacion = ({'inactivados': 0, 'reactivados': 0} if solo_crear
+                            else conciliar_con_cargos(cedulas_excel, timezone.localdate()))
 
             
         # LLAMAMOS AL CORE PARA SINCRONIZAR LAS ACTIVIDADES CON EL MISMO EXCEL
-        try:
-            procesar_actividades_excel(tmp_path)
-        except Exception as e:
-            print(f"❌ Error en el CORE al sincronizar actividades: {e}")
+        if not solo_crear:
+            try:
+                procesar_actividades_excel(tmp_path)
+            except Exception as e:
+                print(f"❌ Error en el CORE al sincronizar actividades: {e}")
     finally:
         # Se borra aunque falle: con nombre único, nadie más lo sobrescribe
         if os.path.exists(tmp_path):
