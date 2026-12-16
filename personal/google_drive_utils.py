@@ -1,6 +1,7 @@
 import os
 import io
 import json
+import logging
 import re
 import tempfile
 from datetime import datetime
@@ -20,6 +21,8 @@ from googleapiclient.http import MediaIoBaseDownload
 from .models import Empleado
 from .retiros import conciliar_con_cargos
 from core.sincronizacion_actividades import procesar_actividades_excel
+
+logger = logging.getLogger(__name__)
 
 # CONFIGURACIÓN
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
@@ -188,8 +191,8 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
     month = today.month
     quincena = determine_quincena(today)
 
-    print(f"🗓️ Fecha actual: {today.date()}")
-    print(f"📁 Año: {year} | Mes: {SPANISH_MONTHS[month]} | Quincena: {quincena}")
+    logger.info("Fecha actual: %s", today.date())
+    logger.info("Año: %s | Mes: %s | Quincena: %s", year, SPANISH_MONTHS[month], quincena)
 
     year_folder = find_year_folder(service, root_folder_id, year)
     if not year_folder:
@@ -261,7 +264,7 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
                     cuadrilla=valor_cuadrilla
                 )
                 nuevos_count += 1
-                print(f" [NUEVO] Empleado nuevo creado")
+                logger.info("[NUEVO] Empleado nuevo creado")
             else:
                 # 🟨 CASO 2: Ya existe, verificamos si cambió ALGUN dato en el Excel
                 hubo_cambio = (
@@ -274,7 +277,7 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
                 
                 if hubo_cambio:
                     # Registramos qué cambió exactamente para los logs internos
-                    print(f" [ACTUALIZACIÓN] Detectados cambios en un empleado")
+                    logger.info("[ACTUALIZACIÓN] Detectados cambios en un empleado")
                     
                     empleado_db.nombre_completo = valor_nombre
                     empleado_db.cargo = valor_cargo
@@ -297,7 +300,7 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
 
     resumen = (f"Sincronización Empleados: {nuevos_count} nuevos, {actualizados_count} actualizados, "
                f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
-    print(f"📊 {resumen}")
+    logger.info("%s", resumen)
     
     if os.path.exists(tmp_path):
         os.remove(tmp_path)
@@ -305,7 +308,7 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
     # El reporte detallado final que devolverá Celery o la vista manual
     resumen = (f"Proceso completado con éxito: {nuevos_count} nuevos, {actualizados_count} actualizados, "
                f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
-    print(f"📊 RESUMEN SINCRONIZACIÓN: {resumen}")
+    logger.info("RESUMEN SINCRONIZACIÓN: %s", resumen)
     return resumen
 """
 EJECUCIÓN:

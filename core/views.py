@@ -26,6 +26,9 @@ from django.db.models import Q, CharField, TextField
 from usuario.forms import CustomPasswordResetForm
 from django.conf import settings
 from django.db import close_old_connections
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+from core.candados import CandadoOcupado, candado_mysql
 from personal.google_drive_utils import fetch_and_store_empleados
 from medicion_rendimiento.tasks import alerta_recordatorio_usuario, alerta_incumplimiento_control
 
@@ -240,12 +243,14 @@ class PasswordResetConfirmNoRedirectView(PasswordResetConfirmView):
 
         return render(self.request, self.template_name, context)
 
+@csrf_exempt          # lo llama Cloud Scheduler (sin sesión ni cookie CSRF); lo protege el token del encabezado
+@require_POST
 @login_not_required
 def ejecutar_tareas_cron(request, nombre_tarea):
     # Candado de seguridad: solo quien tenga el token puede ejecutar esto.
     # Sin CRON_SECRET_TOKEN configurado el endpoint queda cerrado (no hay clave por defecto).
     token_secreto = os.environ.get('CRON_SECRET_TOKEN', '')
-    token_recibido = request.GET.get('token', '')
+    token_recibido = request.headers.get('X-Cron-Token', '')
 
     if not token_secreto or not hmac.compare_digest(token_recibido.encode(), token_secreto.encode()):
         return HttpResponse("No autorizado 🛑", status=401)
@@ -254,22 +259,26 @@ def ejecutar_tareas_cron(request, nombre_tarea):
     close_old_connections()
 
     try:
-        if nombre_tarea == 'recordatorio':
-            alerta_recordatorio_usuario()
-            return HttpResponse("✅ Alerta de recordatorio ejecutada")
-            
-        elif nombre_tarea == 'control':
-            alerta_incumplimiento_control()
-            return HttpResponse("✅ Alerta de control ejecutada")
-            
-        elif nombre_tarea == 'drive':
-            # Ejecutamos tu función con el ID de la carpeta de Google Drive
-            resultado = fetch_and_store_empleados()
-            return HttpResponse(f"✅ Sincronización Drive completada: {resultado}")
-            
-        else:
-            return HttpResponse("Tarea no existe", status=404)
-            
+        # Dos ejecuciones de la misma tarea no corren a la vez (p. ej. un reintento mientras sigue la primera)
+        with candado_mysql(f'syma:cron:{nombre_tarea}'):
+            if nombre_tarea == 'recordatorio':
+                alerta_recordatorio_usuario()
+                return HttpResponse("✅ Alerta de recordatorio ejecutada")
+                
+            elif nombre_tarea == 'control':
+                alerta_incumplimiento_control()
+                return HttpResponse("✅ Alerta de control ejecutada")
+                
+            elif nombre_tarea == 'drive':
+                # Ejecutamos tu función con el ID de la carpeta de Google Drive
+                resultado = fetch_and_store_empleados()
+                return HttpResponse(f"✅ Sincronización Drive completada: {resultado}")
+                
+            else:
+                return HttpResponse("Tarea no existe", status=404)
+
+    except CandadoOcupado:
+        return HttpResponse(f"La tarea {nombre_tarea} ya se está ejecutando", status=409)
     except Exception:
         logger.exception("Falló la tarea programada %s", nombre_tarea)
         return HttpResponse(f"❌ Error ejecutando {nombre_tarea}", status=500)
