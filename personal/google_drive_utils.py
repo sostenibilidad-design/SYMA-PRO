@@ -207,107 +207,111 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
     if not file_meta:
         raise Exception("No se encontró archivo de quincena")
 
-    tmp_path = os.path.join(tempfile.gettempdir(), "empleados.xlsx")
-    download_file(service, file_meta, tmp_path)
+    # Un archivo por ejecución: dos sincronizaciones a la vez (botón, cron, otra persona) no se pisan
+    tmp_fd, tmp_path = tempfile.mkstemp(prefix="cargos_", suffix=".xlsx")
+    os.close(tmp_fd)
+    try:
+        download_file(service, file_meta, tmp_path)
 
 # ---------------- EMPLEADOS ----------------
-    df_emp = pd.read_excel(tmp_path, sheet_name="Cargos")
-    df_emp.columns = df_emp.columns.str.lower().str.strip()
+        df_emp = pd.read_excel(tmp_path, sheet_name="Cargos")
+        df_emp.columns = df_emp.columns.str.lower().str.strip()
 
-    col_cc = next((c for c in df_emp.columns if 'cc' in c or 'cedula' in c), None)
-    col_nombre = next((c for c in df_emp.columns if 'nombre' in c), None)
-    col_cargo = next((c for c in df_emp.columns if 'cargo' in c), None)
-    col_costos = next((c for c in df_emp.columns if 'costo' in c or 'salario' in c), None)
-    col_ubicacion = next((c for c in df_emp.columns if 'ubicaci' in c), None)
-    col_cuadrilla = next((c for c in df_emp.columns if 'cuadrilla' in c), None)
+        col_cc = next((c for c in df_emp.columns if 'cc' in c or 'cedula' in c), None)
+        col_nombre = next((c for c in df_emp.columns if 'nombre' in c), None)
+        col_cargo = next((c for c in df_emp.columns if 'cargo' in c), None)
+        col_costos = next((c for c in df_emp.columns if 'costo' in c or 'salario' in c), None)
+        col_ubicacion = next((c for c in df_emp.columns if 'ubicaci' in c), None)
+        col_cuadrilla = next((c for c in df_emp.columns if 'cuadrilla' in c), None)
 
-    if not col_cc:
-        raise Exception(f"No se encontró columna de Cédula. Columnas: {list(df_emp.columns)}")
+        if not col_cc:
+            raise Exception(f"No se encontró columna de Cédula. Columnas: {list(df_emp.columns)}")
 
-    # Limpieza estricta de cédulas
-    df_emp = df_emp.dropna(subset=[col_cc]).copy()
-    df_emp[col_cc] = df_emp[col_cc].map(limpiar_cedula)
-    df_emp = df_emp[df_emp[col_cc] != '']
-    df_emp = df_emp[df_emp[col_cc].str.isnumeric()]
+        # Limpieza estricta de cédulas
+        df_emp = df_emp.dropna(subset=[col_cc]).copy()
+        df_emp[col_cc] = df_emp[col_cc].map(limpiar_cedula)
+        df_emp = df_emp[df_emp[col_cc] != '']
+        df_emp = df_emp[df_emp[col_cc].str.isnumeric()]
 
-    cedulas_excel = []
-    
-    # Contadores para la auditoría en tiempo real
-    nuevos_count = 0
-    actualizados_count = 0
-
-    with transaction.atomic():
-        for _, row in df_emp.iterrows():
-            cedula_limpia = str(row[col_cc])
-            valor_nombre = str(row[col_nombre]).strip() if col_nombre and pd.notna(row[col_nombre]) else "Sin Nombre"
-            valor_cargo = str(row[col_cargo]).strip() if col_cargo and pd.notna(row[col_cargo]) else "Sin Cargo"
-            valor_salario = clean_money(row[col_costos]) if col_costos and pd.notna(row[col_costos]) else Decimal('0.00')
-            valor_ubicacion = str(row[col_ubicacion]).strip() if col_ubicacion and pd.notna(row[col_ubicacion]) else ""
-            valor_cuadrilla = str(row[col_cuadrilla]).strip() if col_cuadrilla and pd.notna(row[col_cuadrilla]) else ""
-            # "N/A" en Drive significa que la persona no tiene cuadrilla
-            if valor_cuadrilla.upper() in ("N/A", "NA", "-"):
-                valor_cuadrilla = ""
-
-            cedulas_excel.append(cedula_limpia)
-
-            # 🔎 AUDITORÍA: Buscamos si el empleado ya existe en el sistema
-            empleado_db = Empleado.objects.filter(cedula=cedula_limpia).first()
-
-            if not empleado_db:
-                # 🟩 CASO 1: Es un empleado nuevo
-                Empleado.objects.create(
-                    cedula=cedula_limpia,
-                    nombre_completo=valor_nombre,
-                    cargo=valor_cargo,
-                    salario=valor_salario,
-                    ubicacion=valor_ubicacion,
-                    cuadrilla=valor_cuadrilla
-                )
-                nuevos_count += 1
-                logger.info("[NUEVO] Empleado nuevo creado")
-            else:
-                # 🟨 CASO 2: Ya existe, verificamos si cambió ALGUN dato en el Excel
-                hubo_cambio = (
-                    empleado_db.nombre_completo != valor_nombre or
-                    empleado_db.cargo != valor_cargo or
-                    empleado_db.salario != valor_salario or
-                    empleado_db.ubicacion != valor_ubicacion or
-                    (empleado_db.cuadrilla or "") != valor_cuadrilla
-                )
-                
-                if hubo_cambio:
-                    # Registramos qué cambió exactamente para los logs internos
-                    logger.info("[ACTUALIZACIÓN] Detectados cambios en un empleado")
-                    
-                    empleado_db.nombre_completo = valor_nombre
-                    empleado_db.cargo = valor_cargo
-                    empleado_db.salario = valor_salario
-                    empleado_db.ubicacion = valor_ubicacion
-                    empleado_db.cuadrilla = valor_cuadrilla
-                    empleado_db.save()
-                    actualizados_count += 1
-
-        # CASO 3: quienes ya no aparecen en «Cargos» NUNCA se borran (su asistencia es historial):
-        # con Retiro registrado quedan inactivos; sin Retiro siguen activos y salen en el aviso de Personal.
-        conciliacion = conciliar_con_cargos(cedulas_excel, timezone.localdate())
-
+        cedulas_excel = []
         
-    # LLAMAMOS AL CORE PARA SINCRONIZAR LAS ACTIVIDADES CON EL MISMO EXCEL
-    try:
-        procesar_actividades_excel(tmp_path)
-    except Exception as e:
-        print(f"❌ Error en el CORE al sincronizar actividades: {e}")
+        # Contadores para la auditoría en tiempo real
+        nuevos_count = 0
+        actualizados_count = 0
+
+        with transaction.atomic():
+            for _, row in df_emp.iterrows():
+                cedula_limpia = str(row[col_cc])
+                valor_nombre = str(row[col_nombre]).strip() if col_nombre and pd.notna(row[col_nombre]) else "Sin Nombre"
+                valor_cargo = str(row[col_cargo]).strip() if col_cargo and pd.notna(row[col_cargo]) else "Sin Cargo"
+                valor_salario = clean_money(row[col_costos]) if col_costos and pd.notna(row[col_costos]) else Decimal('0.00')
+                valor_ubicacion = str(row[col_ubicacion]).strip() if col_ubicacion and pd.notna(row[col_ubicacion]) else ""
+                valor_cuadrilla = str(row[col_cuadrilla]).strip() if col_cuadrilla and pd.notna(row[col_cuadrilla]) else ""
+                # "N/A" en Drive significa que la persona no tiene cuadrilla
+                if valor_cuadrilla.upper() in ("N/A", "NA", "-"):
+                    valor_cuadrilla = ""
+
+                cedulas_excel.append(cedula_limpia)
+
+                # 🔎 AUDITORÍA: Buscamos si el empleado ya existe en el sistema
+                empleado_db = Empleado.objects.filter(cedula=cedula_limpia).first()
+
+                if not empleado_db:
+                    # 🟩 CASO 1: Es un empleado nuevo
+                    Empleado.objects.create(
+                        cedula=cedula_limpia,
+                        nombre_completo=valor_nombre,
+                        cargo=valor_cargo,
+                        salario=valor_salario,
+                        ubicacion=valor_ubicacion,
+                        cuadrilla=valor_cuadrilla
+                    )
+                    nuevos_count += 1
+                    logger.info("[NUEVO] Empleado nuevo creado")
+                else:
+                    # 🟨 CASO 2: Ya existe, verificamos si cambió ALGUN dato en el Excel
+                    hubo_cambio = (
+                        empleado_db.nombre_completo != valor_nombre or
+                        empleado_db.cargo != valor_cargo or
+                        empleado_db.salario != valor_salario or
+                        empleado_db.ubicacion != valor_ubicacion or
+                        (empleado_db.cuadrilla or "") != valor_cuadrilla
+                    )
+                    
+                    if hubo_cambio:
+                        # Registramos qué cambió exactamente para los logs internos
+                        logger.info("[ACTUALIZACIÓN] Detectados cambios en un empleado")
+                        
+                        empleado_db.nombre_completo = valor_nombre
+                        empleado_db.cargo = valor_cargo
+                        empleado_db.salario = valor_salario
+                        empleado_db.ubicacion = valor_ubicacion
+                        empleado_db.cuadrilla = valor_cuadrilla
+                        empleado_db.save()
+                        actualizados_count += 1
+
+            # CASO 3: quienes ya no aparecen en «Cargos» NUNCA se borran (su asistencia es historial):
+            # con Retiro registrado quedan inactivos; sin Retiro siguen activos y salen en el aviso de Personal.
+            conciliacion = conciliar_con_cargos(cedulas_excel, timezone.localdate())
+
+            
+        # LLAMAMOS AL CORE PARA SINCRONIZAR LAS ACTIVIDADES CON EL MISMO EXCEL
+        try:
+            procesar_actividades_excel(tmp_path)
+        except Exception as e:
+            print(f"❌ Error en el CORE al sincronizar actividades: {e}")
+    finally:
+        # Se borra aunque falle: con nombre único, nadie más lo sobrescribe
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
     resumen = (f"Sincronización Empleados: {nuevos_count} nuevos, {actualizados_count} actualizados, "
-               f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
+                f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
     logger.info("%s", resumen)
     
-    if os.path.exists(tmp_path):
-        os.remove(tmp_path)
-
     # El reporte detallado final que devolverá Celery o la vista manual
     resumen = (f"Proceso completado con éxito: {nuevos_count} nuevos, {actualizados_count} actualizados, "
-               f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
+                f"{conciliacion['inactivados']} inactivados por retiro, {conciliacion['reactivados']} reactivados.")
     logger.info("RESUMEN SINCRONIZACIÓN: %s", resumen)
     return resumen
 """
