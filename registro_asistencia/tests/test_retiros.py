@@ -246,8 +246,7 @@ class AvisoFaltantesEnPantallasTests(BaseConBD):
         self.assertFalse(any('Beto Faltante' in t for t in textos), textos)
 
     def test_sincronizar_desde_registro_devuelve_los_faltantes(self):
-        with patch('registro_asistencia.views.fetch_and_store_empleados', return_value='ok'), \
-                patch('registro_asistencia.views.time.sleep'):
+        with patch('registro_asistencia.views.sincronizar_si_toca', return_value='sincronizado'):
             respuesta = self.client.post(reverse('sincronizar_drive_inicial', args=[self.proyecto.pk]))
 
         self.assertEqual(respuesta.status_code, 200)

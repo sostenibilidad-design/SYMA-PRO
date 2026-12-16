@@ -29,7 +29,7 @@ from django.db import close_old_connections
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from core.candados import CandadoOcupado, candado_mysql
-from personal.google_drive_utils import fetch_and_store_empleados
+from personal.sincronizacion import OCUPADO, sincronizar_si_toca
 from medicion_rendimiento.tasks import alerta_recordatorio_usuario, alerta_incumplimiento_control
 
 
@@ -270,8 +270,10 @@ def ejecutar_tareas_cron(request, nombre_tarea):
                 return HttpResponse("✅ Alerta de control ejecutada")
                 
             elif nombre_tarea == 'drive':
-                # Ejecutamos tu función con el ID de la carpeta de Google Drive
-                resultado = fetch_and_store_empleados()
+                # La misma sincronización del registro (candado «syma:drive»): si otra está corriendo, 409 y reintenta
+                resultado = sincronizar_si_toca(forzar=True)
+                if resultado == OCUPADO:
+                    raise CandadoOcupado('syma:drive')
                 return HttpResponse(f"✅ Sincronización Drive completada: {resultado}")
                 
             else:

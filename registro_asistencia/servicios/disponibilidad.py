@@ -4,7 +4,7 @@ La hoja «Cargos» de Drive no retira a nadie: solo administra el personal. Lo u
 la medición de rendimiento, la creación de usuarios y la sincronización con «Cargos» (personal/retiros.py).
 Nunca se usa en informes ni históricos: ahí se muestran todos los empleados.
 """
-from django.db.models import Exists, F, OuterRef, Subquery
+from django.db.models import BooleanField, Exists, ExpressionWrapper, F, OuterRef, Q, Subquery
 
 from personal.models import Empleado
 from registro_asistencia.liquidacion import RETIRO
@@ -39,6 +39,24 @@ def faltantes_sin_retiro():
     """Personas que faltan en «Cargos» sin un retiro registrado (el aviso de la lista de Personal)."""
     return (Empleado.objects.filter(falta_en_cargos_desde__isnull=False)
             .exclude(Exists(_retiro_vigente())).order_by('nombre_completo'))
+
+
+def segun_cargos(empleados):
+    """Reglas del formulario de registro para quien falta en «Cargos» (Drive) sin retiro. No se borra nada de la BD.
+
+    a. Sin ningún registro guardado (en ninguna fecha ni proyecto) → no aparece.
+    b. Con registros guardados → aparece, con `retirado_de_drive` = True para marcarlo.
+    """
+    tiene_registros = Exists(RegistroEntradaSalida.objects.filter(empleado=OuterRef('pk')))
+    return (empleados.exclude(Q(falta_en_cargos_desde__isnull=False) & ~tiene_registros)
+            .annotate(retirado_de_drive=ExpressionWrapper(Q(falta_en_cargos_desde__isnull=False), output_field=BooleanField())))
+
+
+def quitados_de_drive(cedulas):
+    """Cédulas (de `cedulas`) que la regla a quita del formulario: faltan en «Cargos» y no tienen ningún registro."""
+    return set(Empleado.objects.filter(pk__in=cedulas, falta_en_cargos_desde__isnull=False)
+               .exclude(Exists(RegistroEntradaSalida.objects.filter(empleado=OuterRef('pk'))))
+               .values_list('pk', flat=True))
 
 
 def con_fecha_de_retiro(empleados):

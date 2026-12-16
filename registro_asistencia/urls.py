@@ -25,6 +25,7 @@ urlpatterns = [
     path('proyecto/<int:id_proyecto>/<int:anio>/<int:mes>/<int:quincena>/resumen-actividades/excel/', views.descargar_resumen_excel, name='descargar_resumen_excel'),
     path('proyecto/<int:id_proyecto>/<int:anio>/<int:mes>/<int:quincena>/excel/', views.descargar_dias_excel, name='descargar_dias_excel'),
     path('proyecto/<int:id_proyecto>/sincronizar-drive/', views.sincronizar_drive_inicial, name='sincronizar_drive_inicial'),
+    path('proyecto/<int:id_proyecto>/estado-registro/', views.estado_registro, name='estado_registro'),
     path('proyecto/<int:id_proyecto>/paso-1-novedades/', views.paso_1_novedades, name='paso_1_novedades'),
     path('proyecto/<int:id_proyecto>/paso-2-hora-inicio/', views.paso_2_hora_inicio, name='paso_2_hora_inicio'),
     path('proyecto/<int:id_proyecto>/paso-3-hora-salida/', views.paso_3_hora_salida, name='paso_3_hora_salida'),

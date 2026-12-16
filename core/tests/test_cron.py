@@ -42,28 +42,33 @@ class EndpointCronTests(TestCase):
 
     def test_token_correcto_ejecuta_la_tarea_una_vez(self, _cerrar):
         tareas = {
-            'recordatorio': 'core.views.alerta_recordatorio_usuario',
-            'control': 'core.views.alerta_incumplimiento_control',
-            'drive': 'core.views.fetch_and_store_empleados',
+            'recordatorio': ('core.views.alerta_recordatorio_usuario', {}),
+            'control': ('core.views.alerta_incumplimiento_control', {}),
+            'drive': ('core.views.sincronizar_si_toca', {'forzar': True}),
         }
-        for nombre, ruta in tareas.items():
+        for nombre, (ruta, argumentos) in tareas.items():
             with self.subTest(nombre), patch(ruta, return_value='ok') as tarea:
                 r = self.post(nombre, HTTP_X_CRON_TOKEN=TOKEN)
                 self.assertEqual(r.status_code, 200)
-                tarea.assert_called_once_with()
+                tarea.assert_called_once_with(**argumentos)
+
+    def test_drive_con_otra_sincronizacion_en_curso_responde_409(self, _cerrar):
+        with patch('core.views.sincronizar_si_toca', return_value='ocupado'):
+            r = self.post('drive', HTTP_X_CRON_TOKEN=TOKEN)
+        self.assertEqual(r.status_code, 409)
 
     def test_tarea_inexistente_responde_404(self, _cerrar):
         self.assertEqual(self.post('otra', HTTP_X_CRON_TOKEN=TOKEN).status_code, 404)
 
     def test_candado_tomado_responde_409_y_no_ejecuta(self, _cerrar):
         with patch('core.views.candado_mysql', side_effect=CandadoOcupado('syma:cron:drive')), \
-                patch('core.views.fetch_and_store_empleados') as tarea:
+                patch('core.views.sincronizar_si_toca') as tarea:
             r = self.post('drive', HTTP_X_CRON_TOKEN=TOKEN)
         self.assertEqual(r.status_code, 409)
         tarea.assert_not_called()
 
     def test_error_en_la_tarea_responde_500(self, _cerrar):
-        with patch('core.views.fetch_and_store_empleados', side_effect=RuntimeError('Drive caído')), \
+        with patch('core.views.sincronizar_si_toca', side_effect=RuntimeError('Drive caído')), \
                 self.assertLogs('core.views', level='ERROR'):
             r = self.post('drive', HTTP_X_CRON_TOKEN=TOKEN)
         self.assertEqual(r.status_code, 500)

@@ -112,6 +112,8 @@ class VistasRecalculanEstadoTests(BaseEstado):
         self.assertEqual(self.estado(self.beto), (True, None, None))   # Beto, que sigue en Cargos, no cambia
 
     def test_guardar_el_dia_con_retiro_en_el_paso_5(self):
+        # Con un registro previo: sin ninguno, quien falta en «Cargos» no aparece en el registro (regla a)
+        self.registrar_dia(self.proyecto, date(2026, 10, 6), {self.ana: 'Asistencia'})
         MaestroAsistencia.objects.create(proyecto=self.proyecto, fecha=DIA, estado='Borrador')
         sesion = self.client.session
         BorradorSesion(sesion, self.proyecto.pk, DIA.isoformat()).guardar('paso1', {'100': 'retirado'})
@@ -120,7 +122,7 @@ class VistasRecalculanEstadoTests(BaseEstado):
                                      {'final_novedad_100': 'retirado'})
 
         self.assertEqual(respuesta.status_code, 302)
-        self.assertEqual(MaestroAsistencia.objects.get().estado, 'Completado')
+        self.assertEqual(MaestroAsistencia.objects.get(fecha=DIA).estado, 'Completado')
         self.assertEqual(self.estado(self.ana), self.inactiva_con_retiro())
 
     def test_borrar_el_retiro_al_cambiar_la_fecha_de_ingreso(self):

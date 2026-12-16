@@ -2,7 +2,6 @@ import json
 import logging
 import openpyxl
 import calendar
-import time
 
 from decimal import Decimal
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -10,7 +9,7 @@ from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from django.shortcuts import render, get_object_or_404, redirect
 from django.db.models import Q
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_not_required, login_required
 from django.contrib import messages
 from django.http import JsonResponse, HttpResponse, Http404
 from datetime import date, datetime, timedelta
@@ -26,7 +25,9 @@ from django.utils.text import get_valid_filename
 
 from .models import MaestroAsistencia,RegistroEntradaSalida,RegistroComida,EntradaSalidaMultiple,HoraHistorica,Festivo
 from .festivos import FestivosNoDisponibles
-from .servicios.disponibilidad import empleados_disponibles_en, faltantes_sin_retiro, registrados_en_otro_proyecto
+from .servicios.disponibilidad import (
+    empleados_disponibles_en, faltantes_sin_retiro, quitados_de_drive, registrados_en_otro_proyecto, segun_cargos,
+)
 from .servicios.estado_empleado import recalcular_estado
 from .servicios.sesion_registro import BorradorSesion, purgar_sesion
 from .liquidacion import (
@@ -37,7 +38,7 @@ from .liquidacion import (
 from proyectos.models import Proyecto
 from core.excel import texto_excel
 from usuario.decoradores import permiso_requerido
-from personal.google_drive_utils import fetch_and_store_empleados
+from personal.sincronizacion import estado_sincronizacion, sincronizar_si_toca
 from personal.models import Empleado
 from medicion_rendimiento.models import MedicionCuadrilla, Cumplimiento
 
@@ -53,15 +54,14 @@ def permiso_registro(accion, json=False):
 @require_POST
 def sincronizar_drive_inicial(request, id_proyecto):
     try:
-        # La carpeta de Drive sale de settings.DRIVE_CARGOS_FOLDER_ID
-        fetch_and_store_empleados(modulo='registro')
+        # La carpeta de Drive sale de settings.DRIVE_CARGOS_FOLDER_ID. Si otra persona ya está sincronizando, no se
+        # repite: al terminar la suya la BD queda igual de al día
+        sincronizar_si_toca(forzar=True)
     except Exception:
         # El detalle va al registro del servidor; al navegador no se le muestran rutas ni mensajes internos
         logger.exception("Falló la sincronización con Drive")
         return JsonResponse({'success': False, 'error': 'No se pudo sincronizar con Drive. Intenta de nuevo.'}, status=500)
 
-    # Pequeña pausa para que la animación del botón se vea fluida
-    time.sleep(1)
     # Aviso: personas que faltan en «Cargos» sin retiro registrado (siguen activas)
     faltantes = [{'nombre': e.nombre_completo, 'cedula': e.cedula} for e in faltantes_sin_retiro()]
     return JsonResponse({'success': True, 'mensaje': 'Base de datos sincronizada', 'faltantes_en_cargos': faltantes})
@@ -356,13 +356,64 @@ def url_quincena_de_fecha(id_proyecto, fecha_str):
 
 
 def empleados_seleccionables(proyecto, fecha):
-    """Empleados que se pueden registrar en el proyecto ese día: cargos de obra, sin retiro vigente anterior y sin
-    registro ese día en otro proyecto (ítem 5)."""
-    return empleados_disponibles_en(fecha, Empleado.objects.filter(
+    """Empleados que se pueden registrar en el proyecto ese día: cargos de obra, sin retiro vigente anterior, sin
+    registro ese día en otro proyecto (ítem 5) y según «Cargos» (reglas a/b de segun_cargos)."""
+    return segun_cargos(empleados_disponibles_en(fecha, Empleado.objects.filter(
         Q(cargo__icontains='ayudante') | Q(cargo__icontains='oficial') |
         Q(cargo__icontains='maestro') | Q(cargo__icontains='almacenista'),
         ubicacion=proyecto,
-    )).exclude(pk__in=list(registrados_en_otro_proyecto(fecha, proyecto))).order_by('nombre_completo')
+    )).exclude(pk__in=list(registrados_en_otro_proyecto(fecha, proyecto)))).order_by('nombre_completo')
+
+
+def aviso_quitados(nombres):
+    return (f"Se quitaron de Drive (hoja «Cargos») y ya no están en el registro: {', '.join(sorted(nombres))}. "
+            "Si fue a propósito, confirma para continuar sin ellos.")
+
+
+@login_not_required      # sin sesión responde 401 en JSON (no la redirección al login, que el fetch no entiende)
+def estado_registro(request, id_proyecto):
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'La sesión terminó. Vuelve a iniciar sesión.'}, status=401)
+    return _estado_registro(request, id_proyecto)
+
+
+@permiso_registro('registrar', json=True)
+def _estado_registro(request, id_proyecto):
+    """Lo consulta el formulario de registro cada 30 s: sincroniza con Drive si toca y devuelve la lista actual de
+    empleados y actividades del proyecto en esa fecha. Con la misma `version` que ya tiene el navegador: sin_cambios."""
+    proyecto = get_object_or_404(Proyecto, pk=id_proyecto)
+    fecha_str = request.GET.get('fecha')
+    if not fecha_valida(fecha_str):
+        return JsonResponse({'success': False, 'error': 'Fecha no válida.'}, status=400)
+    try:
+        sincronizar_si_toca()
+    except Exception:
+        logger.exception("Falló la sincronización con Drive desde el registro")   # el error queda en el estado
+    estado = estado_sincronizacion()
+    respuesta = {
+        'success': True,
+        'version': estado.version,
+        'ultimo_intento': timezone.localtime(estado.ultimo_intento).isoformat() if estado.ultimo_intento else None,
+        'error_drive': bool(estado.ultimo_error),
+    }
+    if request.GET.get('version') == str(estado.version):
+        return JsonResponse({**respuesta, 'sin_cambios': True})
+    con_cumplimiento = set(Cumplimiento.objects.filter(
+        Q(cumplimiento_presupuestal__gt=0) | Q(cumplimiento_programado__gt=0), proyecto=proyecto,
+    ).values_list('actividad', flat=True))
+    return JsonResponse({
+        **respuesta,
+        'sin_cambios': False,
+        'empleados': [
+            {'cedula': e.pk, 'nombre': e.nombre_completo, 'cargo': e.cargo, 'retirado_de_drive': e.retirado_de_drive}
+            for e in empleados_seleccionables(proyecto, fecha_str)
+        ],
+        # paso 4: todas las del proyecto; paso 5: solo las que tienen cumplimiento
+        'actividades': [
+            {'nombre': a, 'con_cumplimiento': a in con_cumplimiento}
+            for a in Cumplimiento.objects.filter(proyecto=proyecto).values_list('actividad', flat=True).distinct()
+        ],
+    })
 
 
 @permiso_registro('registrar')
@@ -385,6 +436,12 @@ def paso_1_novedades(request, id_proyecto):
         
         # Solo empleados de este proyecto y novedades conocidas: lo demás que llegue en el POST se ignora
         ids_del_proyecto = {str(pk) for pk in empleados_seleccionables(proyecto_actual, fecha_str).values_list('pk', flat=True)}
+        # Quien se quitó de Drive mientras se registraba: no se sigue sin que la persona lo confirme
+        quitados = quitados_de_drive(empleados_confirmados)
+        if quitados and not request.POST.get('confirmar_quitados'):
+            nombres = Empleado.objects.filter(pk__in=quitados).values_list('nombre_completo', flat=True)
+            messages.error(request, aviso_quitados(nombres), extra_tags='quitados-drive')
+            return redirect(f"{reverse('paso_1_novedades', args=[id_proyecto])}?fecha={fecha_str}")
         for emp_id in empleados_confirmados:
             novedad = request.POST.get(f'novedad_{emp_id}')
             if emp_id in ids_del_proyecto and novedad in MAPEO_DB_NOVEDADES:
@@ -1011,6 +1068,10 @@ def paso_5_vista_previa(request, id_proyecto):
         list(MaestroAsistencia.objects.select_for_update().filter(proyecto=proyecto_actual, fecha=fecha_str))
         for emp_id, otro in registrados_en_otro_proyecto(fecha_str, proyecto_actual, ids_enviados, bloquear=True).items():
             errores.append(f"{nombres.get(emp_id, emp_id)} ya está registrado el {date.fromisoformat(fecha_str):%d/%m/%Y} en {otro}.")
+        # Quien se quitó de Drive durante el registro: sin confirmación no se guarda; con ella se guarda sin esa persona
+        quitados = quitados_de_drive(list(datos_paso1))
+        if quitados and not request.POST.get('confirmar_quitados'):
+            errores.append(aviso_quitados(Empleado.objects.filter(pk__in=quitados).values_list('nombre_completo', flat=True)))
         for emp_id in ids_enviados:
             nombre = nombres.get(emp_id, emp_id)
             if request.POST.get(f'final_novedad_{emp_id}') not in MAPEO_DB_NOVEDADES:
@@ -1063,7 +1124,7 @@ def paso_5_vista_previa(request, id_proyecto):
             if key.startswith('final_novedad_'):
                 # Extraemos el ID del empleado
                 emp_pk = key.split('_')[-1]
-                if emp_pk not in datos_paso1:
+                if emp_pk not in datos_paso1 or emp_pk in quitados:
                     continue
                 
                 # Leemos todos los campos correspondientes a este empleado

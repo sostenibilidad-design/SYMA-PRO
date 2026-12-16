@@ -59,7 +59,7 @@ def list_folder(service, folder_id: str) -> List[Dict]:
     while True:
         resp = service.files().list(
             q=f"'{folder_id}' in parents and trashed=false",
-            fields="nextPageToken, files(id,name,mimeType)",
+            fields="nextPageToken, files(id,name,mimeType,modifiedTime)",
             pageSize=200,
             pageToken=page_token
         ).execute()
@@ -181,7 +181,8 @@ def limpiar_cedula(valor) -> str:
 
 
 # FUNCIÓN PRINCIPAL
-def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion") -> str:
+def ubicar_archivo_quincena(root_folder_id: Optional[str] = None):
+    """(service, file_meta) del archivo de la quincena actual; file_meta trae modifiedTime para saber si cambió."""
     root_folder_id = root_folder_id or settings.DRIVE_CARGOS_FOLDER_ID
 
     service = get_drive_service()
@@ -206,6 +207,12 @@ def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str 
     file_meta = pick_quincena_file(files, quincena)
     if not file_meta:
         raise Exception("No se encontró archivo de quincena")
+    return service, file_meta
+
+
+def fetch_and_store_empleados(root_folder_id: Optional[str] = None, modulo: str = "medicion", archivo=None) -> str:
+    # `archivo`: (service, file_meta) ya ubicado por sincronizar_si_toca, para no volver a listar las carpetas
+    service, file_meta = archivo or ubicar_archivo_quincena(root_folder_id)
 
     # Un archivo por ejecución: dos sincronizaciones a la vez (botón, cron, otra persona) no se pisan
     tmp_fd, tmp_path = tempfile.mkstemp(prefix="cargos_", suffix=".xlsx")

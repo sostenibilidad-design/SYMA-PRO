@@ -23,3 +23,20 @@ class Empleado(models.Model):
 
     def __str__(self):
         return f"{self.nombre_completo} - {self.cargo}"
+
+
+class SincronizacionDrive(models.Model):
+    """Estado de la sincronización Drive → MySQL (una sola fila, pk=1). La usa personal/sincronizacion.py."""
+    version = models.PositiveIntegerField(default=0, help_text="Sube cada vez que una sincronización trae cambios de Drive.")
+    ultimo_intento = models.DateTimeField(null=True, blank=True, help_text="Última vez que se consultó Drive.")
+    ultima_revision_drive = models.CharField(
+        max_length=200, blank=True, default='', help_text="«id:modifiedTime» del archivo de la quincena ya sincronizado.")
+    ultimo_error = models.TextField(blank=True, default='', help_text="Error del último intento (vacío si salió bien).")
+
+    class Meta:
+        db_table = 'sincronizacion_drive'
+        verbose_name = 'Sincronización con Drive'
+        verbose_name_plural = 'Sincronización con Drive'
+
+    def __str__(self):
+        return f"Versión {self.version}"
